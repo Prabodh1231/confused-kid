@@ -10,6 +10,14 @@ from confused_kid.bank import load_bank  # noqa: E402
 from confused_kid.core import JudgeResult  # noqa: E402
 
 
+@pytest.fixture(autouse=True)
+def _no_local_dotenv(monkeypatch, tmp_path_factory):
+    """Keep a developer's real .env (API keys) out of the tests."""
+    import confused_kid.config as config
+
+    monkeypatch.setattr(config, "DOTENV_PATH", tmp_path_factory.getbasetemp() / "no-such.env")
+
+
 @pytest.fixture(scope="session")
 def bank():
     return load_bank()

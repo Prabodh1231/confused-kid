@@ -108,6 +108,10 @@ streamlit run app.py
 With no API key the app starts in **offline mock mode**, so you can click through the whole flow
 straight away.
 
+Keys and settings can come from your shell, from a `.env` file in the project folder (copy
+[`.env.example`](.env.example) to `.env`; it is git-ignored), or from `.streamlit/secrets.toml`.
+Real environment variables win over `.env`.
+
 ### Use OpenRouter (free models)
 
 ```bash
@@ -208,7 +212,7 @@ pip install -r requirements-dev.txt
 pytest -q
 ```
 
-There are 138 tests, and none need network or API keys. They cover:
+There are 141 tests, and none need network or API keys. They cover:
 - bank validation and judge JSON parsing (code fences, prose, loose types, unknown ids, the repair retry)
 - the off-topic gate
 - the session engine: the meter only rises on confident confirmations, plus every fallback path

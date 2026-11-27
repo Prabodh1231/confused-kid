@@ -10,12 +10,43 @@ from __future__ import annotations
 import os
 from collections.abc import Mapping
 from dataclasses import dataclass
+from pathlib import Path
 
 from .judge import Judge, LLMJudge
 from .llm import (ANTHROPIC_DEFAULT_MODEL, OPENROUTER_DEFAULT_MODEL, OPENROUTER_DEFAULT_VISION_MODEL,
                   AnthropicBackend, OpenRouterBackend)
 from .mock import MockJudge, MockStudent
 from .student import LLMStudent, Student
+
+DOTENV_PATH = Path(__file__).resolve().parent.parent / ".env"
+
+
+def read_dotenv(path: str | Path | None = None) -> dict[str, str]:
+    """Parse a simple KEY=value .env file (comments, blank lines, quotes and `export` allowed)."""
+    values: dict[str, str] = {}
+    try:
+        lines = Path(path or DOTENV_PATH).read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return values
+    for line in lines:
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, _, value = line.removeprefix("export ").partition("=")
+        key, value = key.strip(), value.strip()
+        if len(value) >= 2 and value[0] == value[-1] and value[0] in "'\"":
+            value = value[1:-1]
+        elif " #" in value:
+            value = value.split(" #", 1)[0].rstrip()
+        if key and value:
+            values[key] = value
+    return values
+
+
+def project_env() -> dict[str, str]:
+    """The project's .env file, overridden by real environment variables."""
+    return {**read_dotenv(), **os.environ}
+
 
 PROVIDERS = ("mock", "openrouter", "anthropic")
 PROVIDER_LABELS = {
@@ -85,7 +116,7 @@ def default_models(provider: str, env: Mapping[str, str]) -> tuple[str, str]:
 
 
 def load_settings(env: Mapping[str, str] | None = None, provider: str | None = None) -> Settings:
-    env = os.environ if env is None else env
+    env = project_env() if env is None else env
     chosen = resolve_provider(provider or env.get("LLM_PROVIDER"), env)
     student_model, judge_model = default_models(chosen, env)
     return Settings(

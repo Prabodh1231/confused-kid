@@ -7,7 +7,6 @@ Run:  streamlit run app.py
 from __future__ import annotations
 
 import json
-import os
 import random
 from pathlib import Path
 
@@ -18,7 +17,7 @@ import streamlit as st
 from confused_kid import chat_ui as ui
 from confused_kid.bank import load_bank, misconception_to_dict, parse_misconception
 from confused_kid.config import (KEY_VARS, PROVIDER_LABELS, PROVIDERS, Settings, build_components,
-                                 default_models, resolve_provider)
+                                 default_models, project_env, resolve_provider)
 from confused_kid.engine import TeachingSession
 from confused_kid.generate import GenerationError, generate_lesson, generate_quiz, offline_quiz, structure_syllabus
 from confused_kid.ingest import UPLOAD_TYPES, IngestError, extract_text
@@ -43,8 +42,8 @@ def get_bank():
 
 
 def get_env() -> dict[str, str]:
-    """Environment variables, overlaid with Streamlit secrets when a secrets file exists."""
-    env = dict(os.environ)
+    """Environment variables (plus the project's .env file), overlaid with Streamlit secrets."""
+    env = project_env()
     try:
         for k, v in st.secrets.items():
             if isinstance(v, (str, int, float)):
