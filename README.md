@@ -8,6 +8,32 @@ when the judge confirms it, and the lesson ends with a **gap map** of which key 
 
 ![Lesson in progress](docs/lesson.png)
 
+| Gap map at the end | Dark mode | Phone |
+|---|---|---|
+| ![Gap map](docs/gap-map.png) | ![Dark mode](docs/dark.png) | ![Phone](docs/mobile.png) |
+
+## Design
+
+The UI is a two-pane web messenger in the style of WhatsApp Web, the most widely used messaging
+app, so it feels familiar straight away:
+
+- **Chat list (sidebar).** Every lesson is a chat with Milo: a subject avatar, last-message
+  preview, time, and a meter badge (or ✓✓ once he gets it). Subject buttons at the top start a
+  new chat, and you can switch between lessons.
+- **Conversation pane:**
+  - a sticky header with Milo's avatar, an "online"/"typing…" status, the understanding meter and a ⋮ menu (judge spoilers, end lesson)
+  - a pinned "your mission" bar
+  - a doodle wallpaper (original math and science symbols) behind green outgoing and white incoming bubbles, with timestamps and read ticks
+- **System chips** in the middle of the chat show the fallbacks: off-topic, judge unsure, judge
+  unavailable, judge confirmed.
+- **The gap map** arrives as a summary card at the end of the chat.
+- **Light and dark themes** follow your system setting. The layout collapses to a single chat
+  column on phones.
+
+All chat HTML is built in [`confused_kid/chat_ui.py`](confused_kid/chat_ui.py), and every piece of
+user or model text is HTML-escaped. In offline mock mode Milo "types" for 0.8 s so the typing
+indicator is visible. Set `CK_MOCK_DELAY=0` to turn that off.
+
 ## Features
 
 - **Two separate LLM calls per turn.**
@@ -144,13 +170,14 @@ pip install -r requirements-dev.txt
 pytest -q
 ```
 
-There are 89 tests, and none need network or API keys. They cover:
+There are 100 tests, and none need network or API keys. They cover:
 - bank validation and judge JSON parsing (code fences, prose, loose types, unknown ids, the repair retry)
 - the off-topic gate
 - the session engine: the meter only rises on confident confirmations, plus every fallback path
 - the request shapes and error mapping for both SDKs, using fake clients
 - the eval metrics
-- end-to-end UI runs with Streamlit's `AppTest`, including a run against an unreachable API endpoint
+- the chat UI builders, including HTML escaping of hostile text
+- end-to-end UI runs with Streamlit's `AppTest`: starting chats, switching between them, the ⋮ menu, judge spoilers, and a run against an unreachable API endpoint
 
 ## Deploy (Streamlit Community Cloud)
 
@@ -160,8 +187,9 @@ There are 89 tests, and none need network or API keys. They cover:
 ## Project layout
 
 ```
-app.py                    Streamlit UI
+app.py                    Streamlit app: chat list, conversation pane, gap-map card
 confused_kid/
+  chat_ui.py              messenger HTML/CSS: bubbles, chips, header, chat rows, themes
   bank.py                 load and validate the misconception bank
   engine.py               session state machine: meter, fallbacks, gap map
   judge.py                judge call and robust verdict parsing
@@ -177,3 +205,5 @@ tests/                    pytest suite
 ```
 
 Tip: `?lesson=<misconception id>` in the URL starts that lesson directly, which is handy for demos.
+Note that Streamlit doesn't always reload edited modules, so restart `streamlit run` after changing
+files under `confused_kid/`.

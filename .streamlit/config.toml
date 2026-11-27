@@ -1,5 +1,8 @@
-[theme]
-primaryColor = "#2a9d8f"
+[theme.light]
+primaryColor = "#00a884"
+
+[theme.dark]
+primaryColor = "#00a884"
 
 [browser]
 gatherUsageStats = false

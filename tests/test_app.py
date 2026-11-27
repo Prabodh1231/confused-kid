@@ -12,17 +12,35 @@ APP = str(Path(__file__).resolve().parent.parent / "app.py")
 def clean_env(monkeypatch):
     for var in ("LLM_PROVIDER", "OPENROUTER_API_KEY", "ANTHROPIC_API_KEY", "OPENROUTER_BASE_URL"):
         monkeypatch.delenv(var, raising=False)
+    monkeypatch.setenv("CK_MOCK_DELAY", "0")
 
 
-def _notes(at):
-    return " ".join(m.value for m in at.markdown if "ck-note" in m.value)
+def _html(at) -> str:
+    return " ".join(h.value for h in at.get("html"))
+
+
+def _button(at, key):
+    return next(b for b in at.button if b.key == key)
 
 
 def test_home_page_in_mock_mode():
     at = AppTest.from_file(APP, default_timeout=30).run()
     assert not at.exception
     assert at.session_state.provider == "mock"
-    assert any(b.label == "Start lesson" for b in at.button)
+    keys = {b.key for b in at.button}
+    assert {"home_Physics", "home_Biology", "home_Math", "home_Surprise", "new_Physics"} <= keys
+    assert "Teach Milo something" in _html(at)
+    assert "No chats yet" in _html(at)
+
+
+def test_subject_button_starts_a_chat_in_that_subject():
+    at = AppTest.from_file(APP, default_timeout=30).run()
+    _button(at, "home_Biology").click().run()
+    s = at.session_state.session
+    assert s.misconception.subject == "Biology"
+    html = _html(at)
+    assert s.misconception.opening_line.replace("'", "&#x27;") in html
+    assert 'class="ck row active"' in html          # the new chat shows in the chat list
 
 
 def test_full_lesson_to_gap_map():
@@ -38,23 +56,45 @@ def test_full_lesson_to_gap_map():
                 "No, on Earth the only difference is air resistance, not weight."]:
         at.chat_input[0].set_value(msg).run()
         assert not at.exception
-    notes = _notes(at)
-    assert "off-topic" in notes and "clarifying question" in notes and "Meter is now 100%" in notes
+    html = _html(at)
+    assert "Off-topic" in html and "clarifying question" in html and "Meter is now 100%" in html
     s = at.session_state.session
     assert s.meter == 100 and s.end_reason == "understood"
-    assert any("Gap map" in h.value for h in at.subheader)
-    assert len(at.chat_input) == 0
+    assert "Gap map" in html and "gets it now" in html
+    assert at.chat_input[0].disabled
 
 
-def test_end_lesson_button_shows_gap_map():
+def test_menu_end_lesson_shows_gap_map():
     at = AppTest.from_file(APP, default_timeout=30)
     at.query_params["lesson"] = "math_point_nine_repeating"
     at.run()
     at.chat_input[0].set_value("The nines go on forever.").run()
-    next(b for b in at.button if b.label == "End lesson and see the gap map").click().run()
+    _button(at, "end").click().run()
     assert not at.exception
     assert at.session_state.session.end_reason == "ended_by_user"
-    assert any("Gap map" in h.value for h in at.subheader)
+    assert "Gap map" in _html(at)
+
+
+def test_switching_between_chats_keeps_each_lesson():
+    at = AppTest.from_file(APP, default_timeout=30).run()
+    _button(at, "new_Physics").click().run()
+    first = at.session_state.session
+    at.chat_input[0].set_value("Everything falls at the same rate.").run()
+    _button(at, "new_Math").click().run()
+    assert at.session_state.session is not first and len(at.session_state.lessons) == 2
+    _button(at, "lbtn_0").click().run()                 # reopen the first chat
+    assert at.session_state.session is first
+    assert first.teacher_turns == 1
+
+
+def test_judge_spoilers_toggle_shows_verdicts():
+    at = AppTest.from_file(APP, default_timeout=30)
+    at.query_params["lesson"] = "phys_heavier_falls_faster"
+    at.run()
+    at.chat_input[0].set_value("Everything falls at the same rate.").run()
+    assert "judge → resolved" not in _html(at)
+    at.toggle(key="show_judge").set_value(True).run()
+    assert "judge → resolved=false" in _html(at)
 
 
 def test_missing_key_offers_mock_mode(monkeypatch):
@@ -62,7 +102,7 @@ def test_missing_key_offers_mock_mode(monkeypatch):
     at = AppTest.from_file(APP, default_timeout=30).run()
     assert at.session_state.provider == "openrouter"
     assert any("OPENROUTER_API_KEY is not set" in w.value for w in at.warning)
-    next(b for b in at.button if b.label == "Use offline mock mode").click().run()
+    _button(at, "mock_switch").click().run()
     assert at.session_state.provider == "mock" and not at.warning
 
 
@@ -80,5 +120,5 @@ def test_api_failure_falls_back_gracefully(monkeypatch):
     teacher = s.turns[1]
     assert {"judge_failed", "student_fallback"} <= set(teacher.events)
     assert s.meter == 0 and s.turns[2].role == "student" and s.turns[2].text
-    notes = _notes(at)
-    assert "judge is unavailable" in notes and "backup reply" in notes
+    html = _html(at)
+    assert "judge is unavailable" in html and "backup reply" in html

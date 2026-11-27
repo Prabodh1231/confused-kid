@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import re
+import time
 
 from .bank import Misconception
 from .core import Directive, JudgeResult, Turn
@@ -23,10 +24,13 @@ def _norm(text: str) -> str:
 
 
 class MockStudent:
-    def __init__(self, name: str = "Milo"):
+    def __init__(self, name: str = "Milo", delay: float = 0.0):
         self.name = name
+        self.delay = delay      # optional pause so the UI's typing indicator is visible offline
 
     def reply(self, m: Misconception, transcript: list[Turn], directive: Directive) -> str:
+        if self.delay > 0:
+            time.sleep(self.delay)
         return fallback_reply(m, transcript, directive, self.name)
 
 

@@ -37,6 +37,7 @@ class Settings:
     threshold: float = 0.6
     max_turns: int = 10
     confirmations: int = 2
+    mock_delay: float = 0.0           # seconds the offline student "types" (UI realism only)
 
     @property
     def label(self) -> str:
@@ -96,13 +97,14 @@ def load_settings(env: Mapping[str, str] | None = None, provider: str | None = N
         threshold=_float(env, "CK_CONFIDENCE_THRESHOLD", 0.6),
         max_turns=_int(env, "CK_MAX_TURNS", 10),
         confirmations=_int(env, "CK_CONFIRMATIONS", 2),
+        mock_delay=_float(env, "CK_MOCK_DELAY", 0.0),
     )
 
 
 def build_components(settings: Settings, student_name: str = "Milo") -> tuple[Student, Judge]:
     """Return (student, judge) for the configured provider. Raises ValueError if a key is missing."""
     if settings.provider == "mock":
-        return MockStudent(student_name), MockJudge()
+        return MockStudent(student_name, delay=settings.mock_delay), MockJudge()
     if not settings.api_key:
         raise ValueError(f"{KEY_VARS[settings.provider]} is not set.")
     if settings.provider == "anthropic":

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 from dataclasses import asdict, dataclass, field
 from typing import Literal
 
@@ -34,6 +35,7 @@ class Turn:
     events: list[str] = field(default_factory=list)
     meter_after: int | None = None
     error: str | None = None                 # user-facing error message, if a fallback fired
+    at: float = field(default_factory=time.time)  # unix timestamp, for message times in the UI
 
     def to_dict(self) -> dict:
         d = asdict(self)
