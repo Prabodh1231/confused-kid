@@ -1,4 +1,13 @@
-from confused_kid.syllabus import Syllabus, SyllabusStore, parse_syllabus_text
+from confused_kid.syllabus import SessionStore, Syllabus, SyllabusStore, parse_syllabus_text, store_from_env
+
+
+def test_store_from_env_picks_session_or_disk(tmp_path, sample_syllabus):
+    session = store_from_env({"CK_SYLLABUS_STORAGE": "session", "CK_SYLLABUS_DIR": str(tmp_path)})
+    assert isinstance(session, SessionStore) and not session.persistent
+    session.save(sample_syllabus)
+    assert session.load_all() == [] and not list(tmp_path.iterdir())
+    disk = store_from_env({"CK_SYLLABUS_DIR": str(tmp_path)})
+    assert isinstance(disk, SyllabusStore) and disk.persistent and disk.root == tmp_path
 
 
 def test_sample_parses_into_semesters_courses_units(sample_syllabus):

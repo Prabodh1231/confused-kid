@@ -290,7 +290,12 @@ def parse_syllabus_text(text: str, title: str = "", source: str = "") -> Syllabu
 
 # ==================================================================== storage
 class SyllabusStore:
-    """Saves syllabi (and their generated lessons) as JSON files on disk."""
+    """Saves syllabi (and their generated lessons) as JSON files on disk.
+
+    Everyone using the same server shares this folder, so use :class:`SessionStore` for a public deployment.
+    """
+
+    persistent = True
 
     def __init__(self, root: Path = DEFAULT_STORE):
         self.root = Path(root)
@@ -320,3 +325,32 @@ class SyllabusStore:
             self._path(syl_id).unlink(missing_ok=True)
         except OSError:
             pass
+
+
+class SessionStore:
+    """Writes nothing to disk: syllabi live only in the visitor's browser session (they can Export a copy).
+
+    For public deployments, where a shared folder would show every visitor's uploads to everyone else.
+    """
+
+    persistent = False
+
+    def save(self, syl: Syllabus) -> None:
+        pass
+
+    def load_all(self) -> list[Syllabus]:
+        return []
+
+    def delete(self, syl_id: str) -> None:
+        pass
+
+
+STORAGE_MODES = ("disk", "session")
+
+
+def store_from_env(env) -> SyllabusStore | SessionStore:
+    """CK_SYLLABUS_STORAGE=session keeps uploads private to each visitor; the default "disk" saves them
+    to CK_SYLLABUS_DIR (data/syllabi/), shared by everyone who uses this server."""
+    if (env.get("CK_SYLLABUS_STORAGE") or "disk").strip().lower() == "session":
+        return SessionStore()
+    return SyllabusStore(Path(env.get("CK_SYLLABUS_DIR") or DEFAULT_STORE))

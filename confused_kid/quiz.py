@@ -13,7 +13,7 @@ import re
 from dataclasses import dataclass, field
 
 from .bank import KeyPoint
-from .core import Directive, JudgeResult, Turn
+from .core import Directive, JudgeResult, Turn, keyword_confirmations
 from .engine import SessionOver, SessionStats
 from .judge import JudgeParseError
 from .llm import LLMError
@@ -164,8 +164,11 @@ class QuizSession:
     @property
     def intro_chip(self) -> str:
         src = "AI-generated" if self.quiz.source == "ai" else "basic offline"
-        return (f"📝 Quiz mode: {len(self.quiz.questions)} {src} questions. The judge grades every answer, and "
+        text = (f"📝 Quiz mode: {len(self.quiz.questions)} {src} questions. The judge grades every answer, and "
                 "the meter only rises when it confirms an answer is correct.")
+        if self.quiz.source == "ai":
+            text += " The questions and model answers are AI-generated, so check anything surprising against your notes."
+        return text
 
     @property
     def meter_label(self) -> str:
@@ -330,9 +333,14 @@ class QuizGapMap:
     timeline: list[dict]
     stats: dict
     teacher_turns: int
+    keyword_graded: int = 0               # answers passed by the offline keyword judge
+    ai_generated: bool = False            # model answers were written by the AI and are unchecked
 
     @property
     def headline(self) -> str:
+        if self.correct == self.total and self.keyword_graded:
+            return (f"All {self.total} answers passed the offline keyword check. It checks topic words, not "
+                    "correctness, so use an AI model for real grading.")
         if self.correct == self.total:
             return f"All {self.total} answers confirmed correct. You're exam-ready for this unit."
         extra = f" ({len(self.not_reached)} not reached)" if self.not_reached else ""
@@ -368,7 +376,8 @@ class QuizGapMap:
         return cls(title=s.quiz.title, course=s.quiz.course, context=s.quiz.context, end_reason=s.end_reason,
                    meter=s.meter, correct=s.correct, total=len(s.quiz.questions), items=items, weak_topics=weak,
                    not_reached=not_reached,
-                   timeline=timeline, stats=vars(s.stats).copy(), teacher_turns=s.teacher_turns)
+                   timeline=timeline, stats=vars(s.stats).copy(), teacher_turns=s.teacher_turns,
+                   keyword_graded=keyword_confirmations(s.turns), ai_generated=s.quiz.source == "ai")
 
     def to_dict(self) -> dict:
         d = dict(vars(self))
@@ -392,6 +401,7 @@ class QuizGapMap:
             if it["missing"] and it["status"] != "correct":
                 lines.append("- Missing: " + "; ".join(it["missing"]))
             if it["model_answer"]:
-                lines.append(f"- Model answer: {it['model_answer']}")
+                note = " (AI-generated: check it against your notes)" if self.ai_generated else ""
+                lines.append(f"- Model answer{note}: {it['model_answer']}")
             lines.append("")
         return "\n".join(lines)

@@ -10,7 +10,8 @@ APP = str(Path(__file__).resolve().parent.parent / "app.py")
 
 @pytest.fixture(autouse=True)
 def clean_env(monkeypatch):
-    for var in ("LLM_PROVIDER", "OPENROUTER_API_KEY", "ANTHROPIC_API_KEY", "OPENROUTER_BASE_URL"):
+    for var in ("LLM_PROVIDER", "OPENROUTER_API_KEY", "ANTHROPIC_API_KEY", "OPENROUTER_BASE_URL",
+                "CK_SYLLABUS_STORAGE", "CK_CONFIDENCE_THRESHOLD", "CK_MAX_TURNS", "CK_CONFIRMATIONS"):
         monkeypatch.delenv(var, raising=False)
     monkeypatch.setenv("CK_MOCK_DELAY", "0")
 
@@ -106,6 +107,33 @@ def test_missing_key_offers_mock_mode(monkeypatch):
     assert at.session_state.provider == "mock" and not at.warning
 
 
+def test_starting_a_chat_without_a_key_shows_a_toast(monkeypatch):
+    monkeypatch.setenv("LLM_PROVIDER", "openrouter")
+    at = AppTest.from_file(APP, default_timeout=30).run()
+    _button(at, "new_Physics").click().run()
+    assert at.session_state.session is None
+    assert any("Couldn't start a chat" in t.value for t in at.toast)
+
+
+def test_unknown_lesson_link_says_it_picked_a_random_one():
+    at = AppTest.from_file(APP, default_timeout=30)
+    at.query_params["lesson"] = "no_such_lesson"
+    at.run()
+    assert at.session_state.session is not None
+    assert any("no lesson called" in t.value for t in at.toast)
+
+
+def test_lesson_settings_default_to_env_values(monkeypatch):
+    monkeypatch.setenv("CK_MAX_TURNS", "6")
+    monkeypatch.setenv("CK_CONFIRMATIONS", "1")
+    monkeypatch.setenv("CK_CONFIDENCE_THRESHOLD", "0.72")
+    at = AppTest.from_file(APP, default_timeout=30).run()
+    _button(at, "home_Physics").click().run()
+    s = at.session_state.session
+    assert (s.max_turns, s.confirmations_required) == (6, 1)
+    assert s.threshold == pytest.approx(0.7)                 # snapped to the slider's 0.05 steps
+
+
 def test_api_failure_falls_back_gracefully(monkeypatch):
     # A key is set but the endpoint is unreachable: both calls fail fast with a connection error.
     monkeypatch.setenv("LLM_PROVIDER", "openrouter")
@@ -171,6 +199,16 @@ def test_saved_syllabus_reloads_and_can_be_deleted(syl_dir):
     sid = next(iter(fresh.session_state.syllabi))
     _button(fresh, f"syl_del_{sid}").click().run()
     assert not fresh.session_state.syllabi and not list(syl_dir.glob("*.json"))
+
+
+def test_session_storage_keeps_syllabi_off_disk(syl_dir, monkeypatch):
+    monkeypatch.setenv("CK_SYLLABUS_STORAGE", "session")
+    at = AppTest.from_file(APP, default_timeout=30).run()
+    _load_sample_and_save(at)
+    assert len(at.session_state.syllabi) == 1 and not list(syl_dir.glob("*.json"))
+    assert any("stay in this browser tab" in c.value for c in at.caption)
+    fresh = AppTest.from_file(APP, default_timeout=30).run()   # another visitor sees nothing
+    assert not fresh.session_state.syllabi
 
 
 def test_pasted_text_without_units_asks_for_help(syl_dir):

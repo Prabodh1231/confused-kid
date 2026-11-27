@@ -38,9 +38,15 @@ Open **📚 My syllabus** in the sidebar and upload your syllabus. The app split
     - The **exam readiness** meter only rises for answers the judge confirms are correct.
     - The quiz gap map lists your weak topics, what each answer covered and missed, and model answers.
     - With no API key you get **basic offline questions**. They're built from templates and graded by keyword, so they check that you engage with each topic, not that you're right.
-- **Saving.** Syllabi and every generated lesson and quiz are saved to `data/syllabi/`
-  (`CK_SYLLABUS_DIR`). Replaying a saved lesson or quiz works offline and costs nothing.
-  On Streamlit Cloud that disk is temporary, so use **Export** to keep a copy.
+- **AI-written answer keys are labelled.** In syllabus mode the same model writes the misconception,
+  the correct idea and the quiz model answers, then grades against them. Nothing checks those
+  answers, so the chat and the gap map say they're AI-generated and should be checked against
+  your course notes.
+- **Saving.** By default, syllabi and every generated lesson and quiz are saved to `data/syllabi/`
+  (`CK_SYLLABUS_DIR`). Replaying a saved lesson or quiz works offline and costs nothing. Everyone
+  using the same server shares that folder, so a public deployment should set
+  `CK_SYLLABUS_STORAGE=session`. That keeps each visitor's syllabi in their own browser session
+  and writes nothing to disk. Use **Export** to keep a copy.
 
 | Review what was found | Quiz chat | Quiz gap map |
 |---|---|---|
@@ -77,7 +83,7 @@ indicator is visible. Set `CK_MOCK_DELAY=0` to turn that off.
 - **Two separate LLM calls per turn.**
   - The **student** stays in character, never explains the right answer itself, and asks probing follow-ups aimed at whatever the teacher hasn't addressed yet.
   - The **judge** never talks to anyone. It returns strict JSON: `{"resolved": bool, "confidence": 0-1, "missing_points": [key point ids]}`.
-- **A meter that can't be gamed.** It rises *only* on a judge verdict with `resolved: true` and confidence ≥ the threshold. Long messages, flattery and the student saying "oh I see" don't move it. After the first confirmation, Milo tests his new understanding with a tricky follow-up, and a second confirmation is needed to reach 100%. One lucky verdict isn't enough.
+- **A meter that only the judge can move.** It rises *only* on a judge verdict with `resolved: true` and confidence ≥ the threshold. Long messages, flattery and the student saying "oh I see" don't move it. After the first confirmation, Milo tests his new understanding with a tricky follow-up, and a second confirmation is needed to reach 100%. One lucky verdict isn't enough. How hard it is to fool depends on the judge: the offline keyword judge can't tell right from wrong, so the app labels its verdicts "offline keyword check" instead of "the judge confirmed".
 - **A gap map at the end** shows:
   - the hidden misconception, revealed
   - each key idea marked landed, missing or not reached, with the turn it landed
@@ -94,7 +100,7 @@ indicator is visible. Set `CK_MOCK_DELAY=0` to turn that off.
 - **Three providers:**
   - **OpenRouter** (free models)
   - **Anthropic Claude** (`claude-opus-5-5` by default)
-  - **Offline mock** (no key needed; scripted student and keyword judge)
+  - **Offline mock** (no key needed; scripted student and keyword judge). Good for trying the flow, not for grading: the keyword judge ignores negated keywords ("air resistance doesn't matter") and rejects tell-tale restatements of the misconception, but it can't check reasoning. Its notices and gap-map headlines say so.
 - **Eval script** that scores the judge on 30 labeled explanations.
 
 ## Quick start
@@ -176,6 +182,8 @@ Each entry has:
 - 2 or 3 **key points** (the judge's rubric, and the cells of the gap map), each with a probing question the kid asks when that point is missing
 - an opening line, a "check" question and an "aha" line
 - topic keywords for the off-topic gate
+- optional `mock_wrong` phrases that restate the misconception, which the offline keyword judge
+  never accepts as a resolution (unless negated or attributed, as in "some people think …")
 
 Add an entry and it shows up in the app automatically. The loader validates the schema.
 
@@ -200,10 +208,12 @@ It reports:
 
 A JSON report is written to `evals/results/`. Use `--min-accuracy 0.8` to fail CI below a bar.
 
-**Current numbers.** The offline keyword baseline scores 93% resolved accuracy, with 1 false
-confirm in 18 and missing-points F1 0.86. Treat that as an **optimistic floor, not a quality
-claim**: its keywords were written alongside these samples. LLM-judge results haven't been
-recorded yet. Run one of the commands above with a key to get them.
+**Current numbers.** The offline keyword baseline scores 96.7% resolved accuracy, with 0 false
+confirms in 18 and missing-points F1 0.86. (Before it ignored negated keywords and checked
+`mock_wrong` phrases, it scored 93.3% with 1 false confirm.) Treat that as an **optimistic floor,
+not a quality claim**: its keywords and wrong-claim phrases were written with these samples in
+view. LLM-judge results haven't been recorded yet. Run one of the commands above with a key to
+get them.
 
 ## Tests
 
@@ -212,8 +222,9 @@ pip install -r requirements-dev.txt
 pytest -q
 ```
 
-There are 141 tests, and none need network or API keys. They cover:
+There are 152 tests, and none need network or API keys. They cover:
 - bank validation and judge JSON parsing (code fences, prose, loose types, unknown ids, the repair retry)
+- the offline keyword judge: negated keywords, restated misconceptions, and the "offline keyword check" labels
 - the off-topic gate
 - the session engine: the meter only rises on confident confirmations, plus every fallback path
 - the request shapes and error mapping for both SDKs, using fake clients
@@ -228,6 +239,7 @@ There are 141 tests, and none need network or API keys. They cover:
 
 1. Push this repo to GitHub and create an app from it with `app.py` as the entry point.
 2. In the app's **Secrets**, add the values from [`.streamlit/secrets.toml.example`](.streamlit/secrets.toml.example).
+   Keep `CK_SYLLABUS_STORAGE = "session"` so visitors can't see each other's uploaded syllabi.
 
 ## Project layout
 

@@ -44,6 +44,7 @@ class Misconception:
     persona: str = "kid"            # "kid" (built-in bank) or "classmate" (syllabus lessons)
     source: str = "bank"            # "bank" or "syllabus"
     context: str = ""               # e.g. "Semester III · CS301 Data Structures · Unit II"
+    mock_wrong: tuple[str, ...] = ()  # offline judge only: phrases that restate the misconception
 
     @property
     def key_point_ids(self) -> list[str]:
@@ -119,6 +120,7 @@ def _parse_misconception(raw: dict) -> Misconception:
         check_question=raw["check_question"], convinced_line=raw["convinced_line"],
         keywords=tuple(k.lower() for k in raw["keywords"]),
         persona=raw.get("persona", "kid"), source=raw.get("source", "bank"), context=raw.get("context", ""),
+        mock_wrong=tuple(str(p).lower() for p in raw.get("mock_wrong", [])),
     )
 
 
@@ -127,6 +129,8 @@ def misconception_to_dict(m: Misconception) -> dict:
         "id", "subject", "concept", "teach_prompt", "misconception", "belief_detail", "correct_idea",
         "opening_line", "check_question", "convinced_line", "persona", "source", "context")}
     d["keywords"] = list(m.keywords)
+    if m.mock_wrong:
+        d["mock_wrong"] = list(m.mock_wrong)
     d["key_points"] = [{"id": kp.id, "text": kp.text, "probe": kp.probe, "mock_keywords": list(kp.mock_keywords)}
                        for kp in m.key_points]
     return d

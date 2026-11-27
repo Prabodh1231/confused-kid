@@ -33,6 +33,7 @@
       "opening_line": "Ooh, falling stuff! I do drop races off my treehouse all the time, so I'm basically an expert. What do you want to tell me?",
       "check_question": "Wait, so on the Moon a hammer and a feather land together... but here on Earth the heavy thing still always wins because it's heavier, right?",
       "convinced_line": "Ohhh! So weight isn't the reason at all. Gravity pulls harder on the heavy one, but the heavy one is harder to speed up, so they keep pace. It's the air that slows the feather! My treehouse races were testing air, not weight!",
+      "mock_wrong": ["heavier things fall faster", "heavier objects fall faster", "heavy things fall faster", "heavy objects fall faster", "heavier things do fall faster", "heavy one always wins", "heavy one wins", "heavier one wins", "heavy thing wins", "heavy thing still wins", "heavy one still wins", "heavier one still wins"],
       "keywords": ["fall", "falls", "falling", "drop", "dropped", "gravity", "gravitational", "heavy", "heavier", "light", "lighter", "mass", "weight", "accelerate", "acceleration", "speed", "faster", "slower", "air", "resistance", "drag", "feather", "rock", "ball", "marble", "hammer", "moon", "vacuum", "inertia", "force", "pull", "galileo", "ground", "newton"]
     },
     {
@@ -66,6 +67,7 @@
       "opening_line": "Forces! I know you have to push stuff to make it go. Like my skateboard. What else is there to know?",
       "check_question": "Okay so in space a ball would keep going... but on Earth you DO need to keep pushing a box across the floor just to keep it moving, so on Earth motion needs a force, right?",
       "convinced_line": "Whoa. So the push doesn't run out. Friction is secretly fighting the ball the whole time! If nothing fought it, it would just keep going. Forces are for changing motion, not keeping it.",
+      "mock_wrong": ["needs a force to keep moving", "need a force to keep moving", "needs a constant force", "needs a force to keep going", "motion needs a force", "stops when the force stops", "naturally stops", "objects naturally stop", "things naturally stop", "runs out of force", "force runs out"],
       "keywords": ["force", "forces", "push", "pushing", "pull", "move", "moving", "motion", "stop", "stops", "friction", "inertia", "newton", "law", "speed", "velocity", "accelerate", "acceleration", "slow", "roll", "rolling", "ball", "bike", "space", "ice", "air", "resistance", "keep", "constant", "drag", "skateboard", "box"]
     },
     {
@@ -99,6 +101,7 @@
       "opening_line": "I love summer! I'm pretty sure I already get why it happens, it's kind of obvious when you think about it. Go ahead!",
       "check_question": "Okay, tilt matters. But being closer to the Sun in summer probably helps a lot too, right? Like, both?",
       "convinced_line": "Ohhh! It's the tilt, not the distance! When our half leans toward the Sun the light hits us straight on and the days are longer. That's why my cousin in Australia has summer at Christmas. And we're actually closest in January? Wild!",
+      "mock_wrong": ["closer to the sun in summer", "farther from the sun in winter", "further from the sun in winter", "farther away in winter", "further away in winter", "because we're closer to the sun", "because we are closer to the sun", "because earth is closer to the sun", "because the earth is closer to the sun", "distance causes the seasons", "distance causes seasons"],
       "keywords": ["season", "seasons", "summer", "winter", "spring", "autumn", "fall", "sun", "sunlight", "earth", "orbit", "tilt", "tilted", "axis", "closer", "distance", "far", "farther", "hemisphere", "angle", "direct", "day", "days", "daylight", "hot", "cold", "warm", "temperature", "australia", "january", "equator", "pole"]
     },
     {
@@ -132,6 +135,7 @@
       "opening_line": "I built a circuit with a lemon once! Well, my teacher did. I'm ready. Electricity is like juice, right?",
       "check_question": "Okay so the same amount of current comes back... but it comes back 'empty', like a tiny bit of it still got eaten by the bulb, right?",
       "convinced_line": "Oh! So the electrons don't get eaten, they go all the way around like a bike chain. The bulb takes the energy, not the electricity itself. The battery is like a pump!",
+      "mock_wrong": ["uses up the current", "uses up current", "uses up some of the current", "uses up the electrons", "uses up some of the electrons", "current gets used up", "current is used up", "less current comes back", "current after the bulb is smaller", "less current after the bulb", "run out of electrons", "runs out of electrons", "comes back empty"],
       "keywords": ["circuit", "current", "electricity", "electric", "electron", "electrons", "charge", "charges", "battery", "bulb", "wire", "wires", "voltage", "energy", "flow", "flows", "light", "heat", "used", "amp", "amps", "series", "conductor", "power", "loop", "pump", "chain"]
     },
     {
@@ -165,6 +169,7 @@
       "opening_line": "My grandma has a giant oak tree! It started as a tiny acorn. Okay, teach me stuff about plants!",
       "check_question": "So the wood is mostly made from air... but the dirt is still like half of it, right? Maybe a little less than half?",
       "convinced_line": "No way! A giant oak tree is mostly made out of AIR?! The leaves grab carbon dioxide and use sunlight to turn it into sugar, and that sugar builds the wood. The dirt just gives water and vitamins. My mind is blown!",
+      "mock_wrong": ["most of its mass comes from the soil", "mostly from the soil", "mostly from soil", "mostly from the dirt", "made mostly of soil", "eat the soil", "eats the soil", "food from the soil", "food comes from the soil", "soil is half", "dirt is half", "half of it comes from the soil", "half from the soil"],
       "keywords": ["plant", "plants", "tree", "trees", "soil", "dirt", "mass", "grow", "grows", "growing", "air", "carbon", "dioxide", "co2", "photosynthesis", "sugar", "glucose", "light", "sunlight", "sun", "water", "roots", "leaves", "leaf", "minerals", "nutrients", "food", "fertilizer", "wood", "seed", "acorn", "oxygen", "chlorophyll"]
     },
     {
@@ -192,6 +197,7 @@
       "opening_line": "I had the flu last month and it was the WORST. I hate germs. Okay, I'm listening!",
       "check_question": "Okay, so antibiotics are for bacteria. But taking them for a cold can't hurt, right? Just in case, they'd still kill some of the cold germs a little?",
       "convinced_line": "Oh! So bacteria and viruses are totally different. Antibiotics break bacteria parts, like their walls, and viruses don't even have those, they hide inside our cells. So antibiotics for a cold is like using a fly swatter on the wind!",
+      "mock_wrong": ["antibiotics kill viruses", "antibiotics can kill viruses", "antibiotics work on viruses", "antibiotics help with colds", "antibiotics help a cold", "antibiotics for a cold", "antibiotics cure colds", "antibiotics cure the flu", "can't hurt to take antibiotics", "doesn't hurt to take antibiotics", "just in case", "kill some of the cold germs"],
       "keywords": ["antibiotic", "antibiotics", "virus", "viruses", "viral", "bacteria", "bacterial", "germ", "germs", "cold", "flu", "sick", "medicine", "infection", "immune", "vaccine", "cell", "cells", "doctor", "kill", "resistance", "penicillin", "antiviral", "disease", "pill", "pills"]
     },
     {
@@ -225,6 +231,7 @@
       "opening_line": "Giraffes are my favorite animal! Their necks are SO long. I think I know how that happened, but go for it!",
       "check_question": "Okay, so nature picks the long-neck giraffes. But the giraffes are still kind of trying to get longer necks, and that helps a little, right?",
       "convinced_line": "Oh, I get it now! Giraffes didn't try to grow long necks. Some were just born with longer ones by random mutation, they got more food and had more babies, and over tons of generations long necks took over. Stretching doesn't pass down, just like my dad's gym muscles didn't pass to me!",
+      "mock_wrong": ["evolve because they need", "evolved because they needed", "evolve traits because they need", "because they needed to reach", "giraffes needed to reach", "gives animals what they need", "evolution gives animals", "adapted to make their necks longer", "trying to get longer necks"],
       "keywords": ["evolve", "evolution", "evolved", "giraffe", "giraffes", "neck", "necks", "animal", "animals", "species", "trait", "traits", "gene", "genes", "genetic", "dna", "mutation", "mutations", "selection", "natural", "survive", "survival", "reproduce", "offspring", "babies", "generation", "generations", "population", "adapt", "adaptation", "darwin", "inherit", "inherited", "stretch", "environment", "fittest"]
     },
     {
@@ -258,6 +265,7 @@
       "opening_line": "Math! I'm really good at times tables. Seven times eight is fifty-six! Okay, what are we learning?",
       "check_question": "Okay, so multiplying by a half makes it smaller. But dividing by a half still makes it smaller too, right? Dividing is always smaller!",
       "convinced_line": "Whoa, my brain flipped! Multiplying by a half is just taking half of something, so it gets smaller. And dividing by a half is asking how many halves fit in, so you get MORE! Times doesn't always mean more!",
+      "mock_wrong": ["multiplying always makes", "multiplication always makes", "dividing always makes", "division always makes", "dividing is always smaller", "dividing by a half makes it smaller", "dividing by half makes it smaller", "multiplying by a half makes it bigger"],
       "keywords": ["multiply", "multiplying", "multiplication", "times", "divide", "dividing", "division", "bigger", "smaller", "larger", "number", "numbers", "fraction", "fractions", "half", "halves", "decimal", "decimals", "product", "quotient", "scale", "groups", "less", "more", "result", "equals", "pizza", "one", "zero", "0.5", "1/2"]
     },
     {
@@ -291,6 +299,7 @@
       "opening_line": "Decimals are kind of fun. I saw a video about 0.999... and it made my head hurt. Okay, teach me!",
       "check_question": "Okay, so 1/3 is 0.333... and three of them make 0.999... But 0.333... is a tiny bit less than 1/3 too, so it still doesn't add up to exactly 1, right?",
       "convinced_line": "Wait, that's actually so cool. The nines never end, so there's no tiny bit missing. There's no number between them, and three thirds is one whole. So 0.999... IS 1, just written in a weird way!",
+      "mock_wrong": ["a tiny bit less than 1", "a tiny bit less than one", "is slightly less than 1", "is slightly less than one", "difference is infinitely small", "infinitely small difference", "you can treat them as equal", "tiny bit less than 1/3", "tiny bit less than a third"],
       "keywords": ["0.999", "0.99", "999", "nine", "nines", "one", "1", "decimal", "decimals", "repeating", "repeat", "forever", "infinite", "infinity", "equal", "equals", "same", "less", "between", "third", "thirds", "1/3", "0.333", "fraction", "number", "close", "proof", "prove", "limit", "difference"]
     },
     {
@@ -324,6 +333,7 @@
       "opening_line": "I'm awesome at comparing numbers! Bigger numbers have more digits, easy. What do you want to teach me?",
       "check_question": "Okay, 0.5 beats 0.25. But 0.125 is bigger than 0.5 though, right? It's way longer!",
       "convinced_line": "Ohhh! The spots after the dot are tenths, hundredths and so on, so I have to look at the first spot first. 0.5 is a half, like 50 cents, and 0.25 is just a quarter. Longer doesn't mean bigger!",
+      "mock_wrong": ["longer decimals are bigger", "longer decimal is bigger", "more digits means bigger", "more digits is bigger", "more digits are bigger", "shorter decimals are always bigger", "shorter number wins", "shorter decimal is bigger", "look at the last digit", "0.125 is bigger than 0.5", "0.25 is bigger than 0.5", "because it's longer", "because it has more digits"],
       "keywords": ["decimal", "decimals", "bigger", "smaller", "larger", "compare", "comparing", "digit", "digits", "place", "value", "tenth", "tenths", "hundredth", "hundredths", "point", "0.5", "0.25", "0.50", "half", "quarter", "longer", "length", "zero", "zeros", "number", "numbers", "cents", "money", "dollar", "fraction"]
     }
   ]

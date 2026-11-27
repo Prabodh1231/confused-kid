@@ -17,14 +17,14 @@ import streamlit as st
 from confused_kid import chat_ui as ui
 from confused_kid.bank import load_bank, misconception_to_dict, parse_misconception
 from confused_kid.config import (KEY_VARS, PROVIDER_LABELS, PROVIDERS, Settings, build_components,
-                                 default_models, project_env, resolve_provider)
+                                 default_models, load_settings, project_env, resolve_provider)
 from confused_kid.engine import TeachingSession
 from confused_kid.generate import GenerationError, generate_lesson, generate_quiz, offline_quiz, structure_syllabus
 from confused_kid.ingest import UPLOAD_TYPES, IngestError, extract_text
 from confused_kid.llm import LLMError
 from confused_kid.personas import CLASSMATE
 from confused_kid.quiz import QuizSession, quiz_from_dict, quiz_to_dict
-from confused_kid.syllabus import DEFAULT_STORE, Syllabus, SyllabusStore, parse_syllabus_text
+from confused_kid.syllabus import Syllabus, parse_syllabus_text, store_from_env
 
 st.set_page_config(page_title="Confused Kid", page_icon="🧒", layout="wide", initial_sidebar_state="auto")
 
@@ -78,11 +78,11 @@ def init_state(env: dict[str, str]) -> None:
     ss.setdefault("anim_from", None)
     ss.setdefault("celebrated", set())
     ss.setdefault("show_judge", False)
-    ss.setdefault("start_error", None)
+    ss.setdefault("toast", None)          # (text, icon) shown once as a toast, visible wherever the chat is scrolled
     ss.setdefault("syl_draft", None)
     ss.setdefault("syl_msg", None)
     if "store" not in ss:
-        ss.store = SyllabusStore(Path(env.get("CK_SYLLABUS_DIR") or DEFAULT_STORE))
+        ss.store = store_from_env(env)
         ss.syllabi = {s.id: s for s in ss.store.load_all()}
 
 
@@ -105,7 +105,7 @@ def open_chat(sess) -> None:
     ss = st.session_state
     ss.lessons.append(sess)
     ss.session = sess
-    ss.view, ss.anim_from, ss.start_error = "chat", None, None
+    ss.view, ss.anim_from = "chat", None
 
 
 def start_lesson(subject: str | None = None, lesson_id: str | None = None) -> None:
@@ -113,7 +113,8 @@ def start_lesson(subject: str | None = None, lesson_id: str | None = None) -> No
     bank = get_bank()
     student, judge, _, error = components()
     if student is None:
-        ss.start_error = error or "Provider not ready."
+        ss.toast = (f"Couldn't start a chat: {error or 'Provider not ready.'} Paste a key under Settings in the "
+                    "sidebar, or switch to offline mock mode.", "⚠️")
         return
     if subject not in bank.subjects:
         subject = None                     # "Surprise"
@@ -121,6 +122,7 @@ def start_lesson(subject: str | None = None, lesson_id: str | None = None) -> No
         m = bank.get(lesson_id) if lesson_id else None
     except KeyError:
         m = None
+        ss.toast = (f"There's no lesson called “{lesson_id}”, so here's a random one.", "🎲")
     m = m or bank.pick(subject, random.Random(), exclude=set(ss.recent))
     ss.recent = ([m.id] + ss.recent)[: max(len(bank.misconceptions) - 2, 1)]
     settings: Settings | None = ss.get("_settings")
@@ -185,12 +187,14 @@ def sidebar(env: dict[str, str], bank, tz: str | None) -> tuple[Settings, str | 
                 judge_model = st.text_input("Judge and generator model", judge_model, key=f"jm_{provider}")
                 if provider == "openrouter":
                     st.caption("Free models end in `:free`. See openrouter.ai/models.")
+        defaults = load_settings(env)          # CK_CONFIDENCE_THRESHOLD, CK_MAX_TURNS, CK_CONFIRMATIONS
         with st.expander("Lesson settings"):
-            threshold = st.slider("Judge confidence threshold", 0.3, 0.9, 0.6, 0.05,
+            threshold = st.slider("Judge confidence threshold", 0.3, 0.9,
+                                  min(max(round(defaults.threshold * 20) / 20, 0.3), 0.9), 0.05,
                                   help="Below this, the student asks a clarifying question instead "
                                        "of trusting the verdict.")
-            max_turns = st.slider("Max teaching turns", 4, 20, 10)
-            confirmations = st.slider("Judge confirmations to finish", 1, 3, 2,
+            max_turns = st.slider("Max teaching turns", 4, 20, min(max(defaults.max_turns, 4), 20))
+            confirmations = st.slider("Judge confirmations to finish", 1, 3, min(max(defaults.confirmations, 1), 3),
                                       help="Applies to the next lesson. With 2, the student tests its new "
                                            "understanding with a tricky follow-up after the first confirmation.")
         with st.expander("How it works"):
@@ -256,11 +260,8 @@ def render_header(sess):
 
 
 def render_alerts(sess, settings: Settings, comp_error: str | None) -> None:
-    ss = st.session_state
     msg = None
-    if ss.start_error:
-        msg = ss.start_error
-    elif comp_error:
+    if comp_error:
         msg = f"{comp_error} Paste a key under Settings in the sidebar, or switch to offline mock mode."
     elif (sess is not None and sess.last_error is not None and sess.last_error.persistent
           and settings.provider != "mock" and sess.is_active):
@@ -607,8 +608,12 @@ def render_syllabus_page(settings: Settings) -> None:
                 render_syllabus_add(backend)
         if ss.syllabi and not ss.syl_draft:
             render_syllabus_manage()
-        st.caption("Syllabi and generated lessons are saved on this server and in your exports. "
-                   "Nothing is sent anywhere except to the model provider you choose.")
+        if ss.store.persistent:
+            st.caption("Syllabi and generated lessons are saved on this server, so anyone using it can see them. "
+                       "Nothing is sent anywhere except to the model provider you choose.")
+        else:
+            st.caption("Syllabi and generated lessons stay in this browser tab only and are gone when you close it, "
+                       "so use Export to keep a copy. Nothing is sent anywhere except to the model provider you choose.")
 
 
 # --------------------------------------------------------------------------- main
@@ -625,6 +630,11 @@ def main() -> None:
     # Deep link for demos: ?lesson=<misconception id> starts that lesson directly.
     if ss.session is None and "lesson" in st.query_params and comp_error is None:
         start_lesson(lesson_id=st.query_params["lesson"])
+
+    if ss.toast:
+        text, icon = ss.toast
+        st.toast(text, icon=icon)
+        ss.toast = None
 
     if ss.view == "syllabus":
         render_syllabus_page(settings)

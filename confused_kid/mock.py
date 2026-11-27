@@ -2,8 +2,11 @@
 
 * MockStudent replies with the bank's hand-written, in-character lines.
 * MockJudge is a transparent keyword baseline: a key point counts as covered when one of
-  its ``mock_keywords`` appears in the teacher's messages. The eval script reports how this
-  baseline scores, which is a useful floor for the real LLM judge to beat.
+  its ``mock_keywords`` appears in the teacher's messages without being negated ("air resistance
+  doesn't matter" does not count). A latest message that restates the misconception (one of the
+  entry's ``mock_wrong`` phrases, not negated or attributed to someone else) is never resolved.
+  It still can't tell right from wrong in general. The eval script reports how this baseline
+  scores, which is a useful floor for the real LLM judge to beat.
 """
 
 from __future__ import annotations
@@ -22,6 +25,45 @@ _HEDGES = ("i think", "maybe", "not sure", "probably", "kind of", "sort of", "i 
 
 def _norm(text: str) -> str:
     return re.sub(r"\s+", " ", text.lower().replace("’", "'"))
+
+
+# A keyword right after one of these words is negated ("it's not air resistance").
+_NEGATORS = frozenset({"not", "no", "never", "isn't", "doesn't", "don't", "didn't", "aren't", "wasn't",
+                       "won't", "can't", "cannot", "nor", "shouldn't", "wouldn't", "couldn't", "mustn't"})
+# A wrong claim right after one of these is negated or reported, not asserted ("some people think ...").
+_REPORTED = _NEGATORS | {"think", "thinks", "thought", "believe", "believes", "myth", "seems", "assume",
+                         "assumes", "wrong", "false", "misconception"}
+# A keyword followed by one of these is dismissed ("air resistance doesn't matter").
+_DISMISSALS = ("does not matter", "doesn't matter", "do not matter", "don't matter", "is not the reason",
+               "isn't the reason", "has nothing to do", "have nothing to do", "is irrelevant", "is not why",
+               "isn't why", "doesn't explain", "does not explain")
+_WORD = re.compile(r"[a-z0-9']+")
+
+
+def asserted(text: str, phrase: str, blockers: frozenset[str] = _NEGATORS, window: int = 2) -> bool:
+    """True if ``phrase`` occurs in ``text`` at least once without being negated or dismissed.
+
+    ``text`` must already be normalised. An occurrence is negated when one of ``blockers`` is among
+    the ``window`` words before it, and dismissed when a phrase like "doesn't matter" follows it.
+    """
+    start = text.find(phrase)
+    while start != -1:
+        before = _WORD.findall(text[:start])[-window:]
+        after = text[start + len(phrase):].lstrip(" ,")
+        if not any(w in blockers for w in before) and not after.startswith(_DISMISSALS):
+            return True
+        start = text.find(phrase, start + 1)
+    return False
+
+
+def _mentions(texts: list[str], keywords) -> bool:
+    """Some keyword is asserted (not negated or dismissed) in at least one of the normalised texts."""
+    return any(asserted(t, k) for t in texts for k in keywords)
+
+
+def restates_misconception(text: str, m: Misconception) -> bool:
+    """The text asserts one of the misconception's tell-tale phrases (``mock_wrong``)."""
+    return any(asserted(text, p, _REPORTED, 3) for p in m.mock_wrong)
 
 
 class MockStudent:
@@ -44,34 +86,36 @@ class MockJudge:
     def evaluate(self, m: Misconception, transcript: list[Turn]) -> JudgeResult:
         teacher_turns = [t for t in transcript if t.role == "teacher"]
         if not teacher_turns:
-            return JudgeResult(False, 0.9, m.key_point_ids)
-        all_text = _norm(" ".join(t.text for t in teacher_turns))
-        last = _norm(teacher_turns[-1].text)
-        covered = {kp.id for kp in m.key_points if any(k in all_text for k in kp.mock_keywords)}
+            return JudgeResult(False, 0.9, m.key_point_ids, source="keyword")
+        texts = [_norm(t.text) for t in teacher_turns]
+        last = texts[-1]
+        covered = {kp.id for kp in m.key_points if _mentions(texts, kp.mock_keywords)}
         missing = [kp.id for kp in m.key_points if kp.id not in covered]
 
         # If the student's latest message was a "check" doubt, the latest answer must engage it.
         last_student = next((t for t in reversed(transcript[:-1]) if t.role == "student"), None)
         answered_check = True
         if last_student is not None and last_student.mode == "check":
-            answered_check = any(k in last for kp in m.key_points for k in kp.mock_keywords)
+            answered_check = any(_mentions([last], kp.mock_keywords) for kp in m.key_points)
 
-        resolved = not missing and answered_check
-        confidence = 0.9 if resolved else 0.8
+        # Restating the misconception (e.g. "the heavy one always wins") is never a resolution.
+        wrong = restates_misconception(last, m)
+        resolved = not missing and answered_check and not wrong
+        confidence = 0.9 if resolved else (0.85 if wrong else 0.8)
         if len(last.split()) < 6:
             confidence = 0.45            # too short to judge: triggers a clarifying question
         if any(h in last for h in _HEDGES):
             confidence -= 0.25
-        return JudgeResult(resolved, round(max(confidence, 0.05), 2), missing)
+        return JudgeResult(resolved, round(max(confidence, 0.05), 2), missing, source="keyword")
 
     def evaluate_answer(self, quiz, q, transcript: list[Turn]) -> JudgeResult:
         """Keyword baseline for quiz answers: a point is covered when one of its evidence phrases appears."""
         answers = [t for t in transcript if t.role == "teacher"]
         if not answers:
-            return JudgeResult(False, 0.9, q.point_ids)
-        all_text = _norm(" ".join(t.text for t in answers))
-        last = _norm(answers[-1].text)
-        covered = {p.id for p in q.points if any(k in all_text for k in p.mock_keywords)}
+            return JudgeResult(False, 0.9, q.point_ids, source="keyword")
+        texts = [_norm(t.text) for t in answers]
+        all_text, last = " ".join(texts), texts[-1]
+        covered = {p.id for p in q.points if _mentions(texts, p.mock_keywords)}
         missing = [p.id for p in q.points if p.id not in covered]
         resolved = not missing and len(all_text.split()) >= 6
         confidence = 0.85
@@ -79,4 +123,4 @@ class MockJudge:
             confidence = 0.45
         if any(h in last for h in _HEDGES):
             confidence -= 0.25
-        return JudgeResult(resolved, round(max(confidence, 0.05), 2), missing)
+        return JudgeResult(resolved, round(max(confidence, 0.05), 2), missing, source="keyword")

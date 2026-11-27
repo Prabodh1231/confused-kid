@@ -22,6 +22,7 @@ class JudgeResult:
     missing_points: list[str]
     consistent: bool = True          # False when resolved=True but missing_points is non-empty
     notes: list[str] = field(default_factory=list)
+    source: str = "llm"              # "llm", or "keyword" for the offline mock judge (can't tell right from wrong)
 
     def to_public_dict(self) -> dict:
         return {"resolved": self.resolved, "confidence": self.confidence,
@@ -43,6 +44,12 @@ class Turn:
         d = asdict(self)
         d["verdict"] = self.verdict.to_public_dict() if self.verdict else None
         return d
+
+
+def keyword_confirmations(turns: list[Turn]) -> int:
+    """How many confirmations came from the offline keyword judge rather than an LLM judge."""
+    return sum(1 for t in turns if "confirmed" in t.events and t.verdict is not None
+               and t.verdict.source == "keyword")
 
 
 @dataclass

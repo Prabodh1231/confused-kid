@@ -46,11 +46,15 @@ NOTICE_CHIPS = {
     "judge_failed": ("err", "⚠️ The judge is unavailable ({error}). The meter is paused for this turn."),
     "student_fallback": ("err", "⚠️ {name}'s model didn't answer ({error}). Showing a backup reply."),
     "confirmed": ("ok", "✅ The judge confirmed the misconception is addressed. Meter is now {meter}%."),
+    "confirmed_keyword": ("ok", "✅ Offline keyword check passed: every key idea has been mentioned. Meter is now "
+                                "{meter}%. It can't tell right from wrong; pick an AI model for a real judge."),
 }
 QUIZ_CHIPS = {
     **NOTICE_CHIPS,
     "low_confidence": ("warn", "🤔 The judge wasn't sure what you meant, so {name} asked you to clarify. No attempt used."),
     "confirmed": ("ok", "✅ The judge confirmed your answer is correct. Exam readiness is now {meter}%."),
+    "confirmed_keyword": ("ok", "✅ Offline keyword check passed: your answer mentions the expected points. Exam "
+                                "readiness is now {meter}%. It can't tell right from wrong; pick an AI model for real grading."),
     "skipped": ("", "⏭️ Skipped. This topic goes on your review list."),
     "moved_on": ("warn", "➡️ Not quite yet, so moving on. This topic goes on your review list."),
 }
@@ -368,6 +372,8 @@ def notice_chips(turn, name: str, show_judge: bool, mode: str = "teach") -> str:
     chips = QUIZ_CHIPS if mode == "quiz" else NOTICE_CHIPS
     out = []
     for ev in turn.events:
+        if ev == "confirmed" and turn.verdict is not None and turn.verdict.source == "keyword":
+            ev = "confirmed_keyword"
         if ev in chips:
             kind, template = chips[ev]
             text = template.format(name=esc(name), meter=turn.meter_after,
@@ -461,7 +467,9 @@ def gap_map_html(gm: GapMap, name: str, last_student_line: str | None) -> str:
             f'meter {gm.meter}%</div></div></div>{banner}'
             f'<div class="gm-quote"><small>{esc(name)}\'s hidden misconception</small>“{esc(gm.misconception)}”</div>'
             f'{quote_html}<ul class="gm-points">{"".join(items)}</ul><div class="gm-stats">{stats_html}</div>'
-            f'<details class="gm-details"><summary>The correct idea</summary><p>{esc(gm.correct_idea)}</p></details>'
+            f'<details class="gm-details"><summary>The correct idea'
+            f'{" (AI-generated: check it against your course notes)" if gm.ai_generated else ""}</summary>'
+            f'<p>{esc(gm.correct_idea)}</p></details>'
             f'<div class="gm-chart-title" style="margin-top:14px">Turn by turn: judge confidence (dots) '
             f'and the meter (line)</div></div>')
 
@@ -502,7 +510,8 @@ def quiz_gap_html(gm, name: str) -> str:
         if it["covered"] and it["status"] != "correct":
             detail += f"<small>Covered: {esc('; '.join(it['covered']))}</small>"
         if it["model_answer"]:
-            detail += (f'<details class="gm-details"><summary>Model answer</summary>'
+            key_note = " (AI-generated: check it against your notes)" if getattr(gm, "ai_generated", False) else ""
+            detail += (f'<details class="gm-details"><summary>Model answer{key_note}</summary>'
                        f'<p>{esc(it["model_answer"])}</p></details>')
         items.append(f'<li class="{cls[it["status"]]}"><span class="dot">{mark[it["status"]]}</span><div>'
                      f'<b>Q{i}. {esc(it["question"])}</b><p>{esc(it["topic"])} · {label[it["status"]]}</p>{detail}</div></li>')

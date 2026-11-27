@@ -22,7 +22,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 from .bank import Misconception
-from .core import Directive, JudgeResult, Turn
+from .core import Directive, JudgeResult, Turn, keyword_confirmations
 from .judge import Judge, JudgeParseError
 from .llm import LLMError
 from .personas import Persona, persona_for
@@ -32,6 +32,10 @@ from .student import Student, fallback_reply
 DEFAULT_THRESHOLD = 0.6
 DEFAULT_MAX_TURNS = 10
 DEFAULT_CONFIRMATIONS = 2
+
+# Syllabus lessons and quizzes are written by the same model that grades against them, so their
+# "correct" answers are unchecked. Shown wherever those answers appear.
+AI_KEY_NOTE = "The lesson and its answer key are AI-generated, so check anything surprising against your course notes."
 
 
 class SessionOver(RuntimeError):
@@ -118,8 +122,11 @@ class TeachingSession:
 
     @property
     def intro_chip(self) -> str:
-        return (f"🔒 {self.persona.name} has one hidden misconception about {self.misconception.concept.lower()}. "
+        text = (f"🔒 {self.persona.name} has one hidden misconception about {self.misconception.concept.lower()}. "
                 "The understanding meter only rises when an independent judge confirms it's fixed.")
+        if self.misconception.source == "syllabus":
+            text += f" {AI_KEY_NOTE}"
+        return text
 
     @property
     def meter_label(self) -> str:
@@ -259,6 +266,8 @@ class GapMap:
     points: list[dict]
     timeline: list[dict]
     stats: dict
+    keyword_confirmations: int = 0              # confirmations from the offline keyword judge
+    ai_generated: bool = False                  # syllabus lesson: the correct idea is AI-written and unchecked
 
     @property
     def covered(self) -> int:
@@ -266,6 +275,9 @@ class GapMap:
 
     @property
     def headline(self) -> str:
+        if self.end_reason == "understood" and self.keyword_confirmations:
+            return ("Every key idea was mentioned, by offline keyword check. It can't tell right from wrong, "
+                    "so use an AI judge to check the reasoning.")
         if self.end_reason == "understood":
             n = self.confirmations_required
             times = {1: "", 2: " twice"}.get(n, f" {n} times")
@@ -311,7 +323,8 @@ class GapMap:
             correct_idea=m.correct_idea, end_reason=s.end_reason, meter=s.meter,
             confirmations=s.confirmations, confirmations_required=s.confirmations_required,
             teacher_turns=s.teacher_turns, points=points, timeline=timeline,
-            stats=vars(s.stats).copy(),
+            stats=vars(s.stats).copy(), keyword_confirmations=keyword_confirmations(s.turns),
+            ai_generated=m.source == "syllabus",
         )
 
     def to_dict(self) -> dict:
@@ -332,7 +345,10 @@ class GapMap:
         for p in self.points:
             when = f" (landed on turn {p['first_covered_turn']})" if p["first_covered_turn"] else ""
             lines.append(f"- {icon[p['status']]} **{p['id']}**: {p['text']}{when}")
-        lines += ["", "## The correct idea", "", self.correct_idea, "", "## Turn by turn", "",
+        lines += ["", "## The correct idea", ""]
+        if self.ai_generated:
+            lines += [f"*{AI_KEY_NOTE}*", ""]
+        lines += [self.correct_idea, "", "## Turn by turn", "",
                   "| Turn | Judge outcome | Confidence | Missing points | Meter |",
                   "|---|---|---|---|---|"]
         for t in self.timeline:
