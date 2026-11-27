@@ -9,7 +9,15 @@ from typing import Protocol
 from .bank import Misconception
 from .core import JudgeResult, Turn
 from .llm import LLMBackend, Message
-from .prompts import JUDGE_REPAIR_MESSAGE, JUDGE_SCHEMA, JUDGE_SYSTEM, build_judge_user_message
+from .personas import persona_for
+from .prompts import (
+    JUDGE_REPAIR_MESSAGE,
+    JUDGE_SCHEMA,
+    JUDGE_SYSTEM,
+    QUIZ_JUDGE_SYSTEM,
+    build_judge_user_message,
+    build_quiz_judge_message,
+)
 
 
 class JudgeParseError(ValueError):
@@ -135,16 +143,22 @@ class LLMJudge:
         self.student_name = student_name
 
     def evaluate(self, m: Misconception, transcript: list[Turn]) -> JudgeResult:
-        user = build_judge_user_message(m, transcript, self.student_name)
+        user = build_judge_user_message(m, transcript, persona_for(m.persona).name)
+        return self._verdict(JUDGE_SYSTEM, user, m.key_point_ids)
+
+    def evaluate_answer(self, quiz, q, transcript: list[Turn]) -> JudgeResult:
+        """Quiz mode: grade the user's answer(s) to one question against its expected points."""
+        user = build_quiz_judge_message(quiz, q, transcript, persona_for(quiz.persona).name)
+        return self._verdict(QUIZ_JUDGE_SYSTEM, user, q.point_ids)
+
+    def _verdict(self, system: str, user: str, valid_ids: list[str]) -> JudgeResult:
         messages = [Message("user", user)]
-        text = self.backend.complete(role="judge", system=JUDGE_SYSTEM, messages=messages,
-                                     json_schema=JUDGE_SCHEMA)
+        text = self.backend.complete(role="judge", system=system, messages=messages, json_schema=JUDGE_SCHEMA)
         try:
-            return parse_judge_output(text, m.key_point_ids)
+            return parse_judge_output(text, valid_ids)
         except JudgeParseError:
             messages += [Message("assistant", text), Message("user", JUDGE_REPAIR_MESSAGE)]
-            text = self.backend.complete(role="judge", system=JUDGE_SYSTEM, messages=messages,
-                                         json_schema=JUDGE_SCHEMA)
-            result = parse_judge_output(text, m.key_point_ids)
+            text = self.backend.complete(role="judge", system=system, messages=messages, json_schema=JUDGE_SCHEMA)
+            result = parse_judge_output(text, valid_ids)
             result.notes.append("needed a JSON repair retry")
             return result

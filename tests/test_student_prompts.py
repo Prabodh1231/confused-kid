@@ -14,13 +14,13 @@ def test_student_messages_alternate_and_start_with_user(falling):
 
 def test_system_prompt_has_belief_and_directive_but_no_rubric_format(falling):
     kp = falling.key_point("air_resistance")
-    system = build_student_system(falling, Directive("probe", focus=kp), "Milo")
+    system = build_student_system(falling, Directive("probe", focus=kp))
     assert falling.misconception in system and kp.text in system
     assert "missing_points" not in system and "confidence" not in system
 
 
 def test_meta_redirect_directive_names_student(falling):
-    system = build_student_system(falling, Directive("redirect", meta=True), "Milo")
+    system = build_student_system(falling, Directive("redirect", meta=True))
     assert "you're just Milo" in system and "{name}" not in system
 
 

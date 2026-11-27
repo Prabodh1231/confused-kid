@@ -122,3 +122,101 @@ def test_api_failure_falls_back_gracefully(monkeypatch):
     assert s.meter == 0 and s.turns[2].role == "student" and s.turns[2].text
     html = _html(at)
     assert "judge is unavailable" in html and "backup reply" in html
+
+
+# ---------------------------------------------------------------- syllabus page
+@pytest.fixture
+def syl_dir(tmp_path, monkeypatch):
+    monkeypatch.setenv("CK_SYLLABUS_DIR", str(tmp_path))
+    return tmp_path
+
+
+def _load_sample_and_save(at):
+    _button(at, "nav_syllabus").click().run()
+    assert at.session_state.view == "syllabus"
+    _button(at, "syl_sample").click().run()
+    assert len(at.session_state.syl_draft["rows"]) == 18
+    _button(at, "syl_save").click().run()
+    assert not at.exception
+
+
+def test_syllabus_sample_saves_and_offline_quiz_runs(syl_dir):
+    at = AppTest.from_file(APP, default_timeout=30).run()
+    _load_sample_and_save(at)
+    assert list(syl_dir.glob("*.json"))                       # saved to disk
+    syl = next(iter(at.session_state.syllabi.values()))
+    assert syl.counts[:3] == (2, 4, 18)
+    # Teach mode needs an AI model in mock mode; quiz mode works offline.
+    assert _button(at, "syl_start").disabled
+    at.session_state["pick_mode"] = "Quiz me"
+    at.run()
+    _button(at, "syl_start").click().run()
+    s = at.session_state.session
+    assert s.kind == "quiz" and s.quiz.source == "offline" and at.session_state.view == "chat"
+    assert "Exam readiness" in _html(at) and s.quiz.questions[0].question.replace("'", "&#x27;") in _html(at)
+    at.chat_input[0].set_value("skip").run()
+    assert s.index == 1 and "Skipped" in _html(at)
+    _button(at, "end").click().run()
+    assert "Quiz gap map" in _html(at)
+    assert len(syl.quizzes) == 1                              # cached for replay
+    assert any("📝" in h.value and "row" in h.value for h in at.get("html"))   # quiz shows in the chat list
+
+
+def test_saved_syllabus_reloads_and_can_be_deleted(syl_dir):
+    at = AppTest.from_file(APP, default_timeout=30).run()
+    _load_sample_and_save(at)
+    fresh = AppTest.from_file(APP, default_timeout=30).run()   # new browser session, same server
+    assert len(fresh.session_state.syllabi) == 1
+    _button(fresh, "nav_syllabus").click().run()
+    sid = next(iter(fresh.session_state.syllabi))
+    _button(fresh, f"syl_del_{sid}").click().run()
+    assert not fresh.session_state.syllabi and not list(syl_dir.glob("*.json"))
+
+
+def test_pasted_text_without_units_asks_for_help(syl_dir):
+    at = AppTest.from_file(APP, default_timeout=30).run()
+    _button(at, "nav_syllabus").click().run()
+    at.text_area(key="syl_paste").set_value("Some notes without any structure.").run()
+    _button(at, "syl_read").click().run()
+    assert any("No units were found" in i.value for i in at.info)
+
+
+def test_teach_from_syllabus_with_a_scripted_model(syl_dir, monkeypatch):
+    """Full AI path through the real app: generate a misconception, judge, student reply."""
+    import json as _json
+
+    import confused_kid.config as config
+    from confused_kid.judge import LLMJudge
+    from confused_kid.student import LLMStudent
+    from test_generate import LESSON
+
+    class RoleBackend:
+        provider = "fake"
+
+        def __init__(self):
+            self.replies = {
+                "generator": [_json.dumps(LESSON)],
+                "judge": ['{"resolved": false, "confidence": 0.9, "missing_points": ["uses_stack"]}'],
+                "student": ["Sam: Okay, but where do the operators wait while you scan?"],
+            }
+            self.roles = []
+
+        def complete(self, *, role, system, messages, json_schema=None):
+            self.roles.append(role)
+            return self.replies[role].pop(0)
+
+    backend = RoleBackend()
+    monkeypatch.setattr(config, "build_components",
+                        lambda settings, name="Milo": (LLMStudent(backend), LLMJudge(backend)))
+    at = AppTest.from_file(APP, default_timeout=30).run()
+    _load_sample_and_save(at)
+    assert not _button(at, "syl_start").disabled               # an AI model is available
+    _button(at, "syl_start").click().run()
+    s = at.session_state.session
+    assert s.kind == "teach" and s.persona.name == "Sam" and s.misconception.source == "syllabus"
+    assert LESSON["opening_line"] in _html(at).replace("&#x27;", "'")
+    at.chat_input[0].set_value("Operators come out by precedence, so * goes before +.").run()
+    assert backend.roles == ["generator", "judge", "student"]
+    assert s.turns[-1].text == "Okay, but where do the operators wait while you scan?"
+    saved = next(iter(at.session_state.syllabi.values()))
+    assert saved.lessons[0]["concept"] == LESSON["concept"]   # cached for offline replay

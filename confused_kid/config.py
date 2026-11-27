@@ -12,8 +12,8 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 
 from .judge import Judge, LLMJudge
-from .llm import (ANTHROPIC_DEFAULT_MODEL, OPENROUTER_DEFAULT_MODEL, AnthropicBackend,
-                  OpenRouterBackend)
+from .llm import (ANTHROPIC_DEFAULT_MODEL, OPENROUTER_DEFAULT_MODEL, OPENROUTER_DEFAULT_VISION_MODEL,
+                  AnthropicBackend, OpenRouterBackend)
 from .mock import MockJudge, MockStudent
 from .student import LLMStudent, Student
 
@@ -38,6 +38,7 @@ class Settings:
     max_turns: int = 10
     confirmations: int = 2
     mock_delay: float = 0.0           # seconds the offline student "types" (UI realism only)
+    vision_model: str = ""            # OpenRouter model for reading syllabus photos (blank: default)
 
     @property
     def label(self) -> str:
@@ -98,6 +99,7 @@ def load_settings(env: Mapping[str, str] | None = None, provider: str | None = N
         max_turns=_int(env, "CK_MAX_TURNS", 10),
         confirmations=_int(env, "CK_CONFIRMATIONS", 2),
         mock_delay=_float(env, "CK_MOCK_DELAY", 0.0),
+        vision_model=env.get("OPENROUTER_VISION_MODEL", "") if chosen == "openrouter" else "",
     )
 
 
@@ -116,7 +118,7 @@ def build_components(settings: Settings, student_name: str = "Milo") -> tuple[St
     elif settings.provider == "openrouter":
         backend = OpenRouterBackend(
             api_key=settings.api_key, student_model=settings.student_model,
-            judge_model=settings.judge_model,
+            judge_model=settings.judge_model, vision_model=settings.vision_model or OPENROUTER_DEFAULT_VISION_MODEL,
         )
     else:
         raise ValueError(f"Unknown provider {settings.provider!r}")

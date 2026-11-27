@@ -161,3 +161,44 @@ def test_openrouter_error_mapping(exc, kind):
     with pytest.raises(LLMError) as e:
         OpenRouterBackend(api_key="k", client=client).complete(role="student", system="S", messages=[])
     assert e.value.kind == kind
+
+
+# ---------------------------------------------------------------- images and the generator role
+def test_anthropic_sends_images_as_base64_blocks():
+    client, msgs = anthropic_client(a_msg("UNIT I"))
+    AnthropicBackend(client=client).complete(
+        role="vision", system="S", messages=[Message("user", "Transcribe", images=((b"\x89PNG", "image/png"),))])
+    content = msgs.kwargs["messages"][0]["content"]
+    assert content[0]["type"] == "image" and content[0]["source"]["media_type"] == "image/png"
+    assert content[0]["source"]["data"] == "iVBORw==" and content[1] == {"type": "text", "text": "Transcribe"}
+    assert msgs.kwargs["output_config"] == {"effort": "low"}
+
+
+def test_openrouter_sends_images_as_data_urls_to_the_vision_model():
+    client, comp = or_client(o_msg("UNIT I"))
+    OpenRouterBackend(api_key="k", client=client, vision_model="vis/model:free").complete(
+        role="vision", system="S", messages=[Message("user", "Transcribe", images=((b"abc", "image/jpeg"),))])
+    kw = comp.calls[0]
+    assert kw["model"] == "vis/model:free" and kw["max_tokens"] == 4000
+    part = kw["messages"][1]["content"][0]
+    assert part["type"] == "image_url" and part["image_url"]["url"] == "data:image/jpeg;base64,YWJj"
+
+
+def test_generator_role_uses_judge_model_and_longer_timeout():
+    class WithOptions(FakeCompletions):
+        pass
+
+    comp = FakeCompletions(o_msg("{}"))
+    seen = {}
+
+    class Client:
+        chat = NS(completions=comp)
+
+        def with_options(self, **kw):
+            seen.update(kw)
+            return self
+
+    OpenRouterBackend(api_key="k", client=Client(), judge_model="judge/m").complete(
+        role="generator", system="S", messages=[Message("user", "go")], json_schema={"type": "object"})
+    assert comp.calls[0]["model"] == "judge/m" and comp.calls[0]["max_tokens"] == 4000
+    assert seen == {"timeout": 180.0}

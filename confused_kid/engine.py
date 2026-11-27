@@ -25,6 +25,7 @@ from .bank import Misconception
 from .core import Directive, JudgeResult, Turn
 from .judge import Judge, JudgeParseError
 from .llm import LLMError
+from .personas import Persona, persona_for
 from .relevance import classify_relevance
 from .student import Student, fallback_reply
 
@@ -87,6 +88,51 @@ class TeachingSession:
         self.points = {kp.id: PointStatus() for kp in self.misconception.key_points}
         if not self.turns:
             self.turns.append(Turn("student", self.misconception.opening_line, mode="open"))
+
+    # ------------------------------------------------------------------ UI-facing properties
+    @property
+    def kind(self) -> str:
+        return "teach"
+
+    @property
+    def persona(self) -> Persona:
+        return persona_for(self.misconception.persona)
+
+    @property
+    def title(self) -> str:
+        return self.misconception.concept
+
+    @property
+    def subject_label(self) -> str:
+        return self.misconception.subject
+
+    @property
+    def context(self) -> str:
+        return self.misconception.context or f"{self.misconception.subject}: {self.misconception.concept}"
+
+    @property
+    def mission(self) -> str:
+        p = self.persona
+        return (f"{self.misconception.teach_prompt} {p.name} secretly believes something wrong about it. "
+                "Only the judge can raise the meter.")
+
+    @property
+    def intro_chip(self) -> str:
+        return (f"🔒 {self.persona.name} has one hidden misconception about {self.misconception.concept.lower()}. "
+                "The understanding meter only rises when an independent judge confirms it's fixed.")
+
+    @property
+    def meter_label(self) -> str:
+        return "Understanding"
+
+    @property
+    def meter_caption(self) -> str:
+        return f"{self.confirmations}/{self.confirmations_required} judge confirmations · turn {self.teacher_turns}/{self.max_turns}"
+
+    @property
+    def meter_steps(self) -> tuple[list[str], int]:
+        n = self.confirmations_required
+        return ["Confused", *(["Getting it", "Almost"][: n - 1]), "Gets it"], min(self.confirmations, n)
 
     # ------------------------------------------------------------------ helpers
     @property

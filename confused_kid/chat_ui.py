@@ -12,7 +12,7 @@ from datetime import datetime
 from urllib.parse import quote
 from zoneinfo import ZoneInfo
 
-from .engine import GapMap, TeachingSession
+from .engine import GapMap
 
 SUBJECT_STYLE = {
     "Physics": ("⚛️", "#4f7df3"),
@@ -46,6 +46,13 @@ NOTICE_CHIPS = {
     "judge_failed": ("err", "⚠️ The judge is unavailable ({error}). The meter is paused for this turn."),
     "student_fallback": ("err", "⚠️ {name}'s model didn't answer ({error}). Showing a backup reply."),
     "confirmed": ("ok", "✅ The judge confirmed the misconception is addressed. Meter is now {meter}%."),
+}
+QUIZ_CHIPS = {
+    **NOTICE_CHIPS,
+    "low_confidence": ("warn", "🤔 The judge wasn't sure what you meant, so {name} asked you to clarify. No attempt used."),
+    "confirmed": ("ok", "✅ The judge confirmed your answer is correct. Exam readiness is now {meter}%."),
+    "skipped": ("", "⏭️ Skipped. This topic goes on your review list."),
+    "moved_on": ("warn", "➡️ Not quite yet, so moving on. This topic goes on your review list."),
 }
 
 
@@ -240,6 +247,23 @@ def global_css(p: dict) -> str:
   font-size: 12px; font-weight: 700; color: #fff; background: var(--ck-meta); margin-top: 1px; }}
 .gm-points li.covered .dot {{ background: var(--ck-accent); }}
 .gm-points li.missing .dot {{ background: #e5534b; }}
+.gm-points li.partial {{ background: var(--ck-warn); border-color: transparent; }}
+.gm-points li.partial .dot {{ background: #e9b949; }}
+.gm-topics {{ margin-top: 12px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }}
+.gm-topics small {{ width: 100%; color: var(--ck-meta); font-size: 11.5px; text-transform: uppercase; letter-spacing: .04em; }}
+.gm-topics span {{ background: var(--ck-err); color: var(--ck-err-text); border-radius: 999px; padding: 3px 10px; font-size: 12.5px; }}
+.gm-topics span.nr {{ background: var(--ck-header); color: var(--ck-meta); }}
+.gm-points .gm-details {{ margin-top: 6px; font-size: 13px; }}
+.syl-sum {{ display: flex; gap: 12px; align-items: center; }}
+.syl-sum .gm-icon {{ background: var(--ck-info); }}
+
+/* ---------- syllabus page ---------- */
+.st-key-sylpage {{ background: var(--ck-in); border-radius: 12px; box-shadow: 0 1px 3px var(--ck-shadow);
+  width: calc(100% - 2 * max(4%, 16px)); max-width: 860px; margin: 18px auto 28px; padding: 18px 20px 20px; }}
+.st-key-sylpage button {{ border-radius: 999px; }}
+.syl-title {{ font-size: 22px; font-weight: 700; margin: 0 0 4px; }}
+.syl-sub {{ font-size: 13.5px; color: var(--ck-meta); line-height: 19px; }}
+.syl-step {{ font-size: 12px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--ck-accent); margin: 10px 0 2px; }}
 .gm-points b {{ font-size: 14px; }}
 .gm-points p {{ margin: 2px 0 0; font-size: 13px; line-height: 18px; opacity: .85; }}
 .gm-points small {{ display: block; margin-top: 4px; font-size: 12px; font-style: italic; opacity: .8; }}
@@ -271,42 +295,54 @@ def global_css(p: dict) -> str:
 
 
 # --------------------------------------------------------------------------- pieces
-def avatar(subject: str, size: str = "") -> str:
-    icon, color = SUBJECT_STYLE.get(subject, ("💬", "#8696a0"))
-    return (f'<div class="av {size}" style="background:linear-gradient(135deg,{color},{color}cc)">🧒'
+_COURSE_COLORS = ["#7c5cdb", "#d9534f", "#2b8fd6", "#c2791b", "#1f9d8b", "#b5487d", "#5a6fd6", "#3f8f3f"]
+
+
+def subject_style(subject: str) -> tuple[str, str]:
+    """Icon and colour for a built-in subject, or a stable colour per syllabus course."""
+    if subject in SUBJECT_STYLE:
+        return SUBJECT_STYLE[subject]
+    return "📘", _COURSE_COLORS[sum(map(ord, subject)) % len(_COURSE_COLORS)]
+
+
+def avatar(subject: str, size: str = "", face: str = "🧒") -> str:
+    icon, color = subject_style(subject)
+    return (f'<div class="av {size}" style="background:linear-gradient(135deg,{color},{color}cc)">{face}'
             f'<span class="sub">{icon}</span></div>')
 
 
-def header_identity_html(sess: TeachingSession, name: str, status: str = "online") -> str:
-    m = sess.misconception
+def header_identity_html(sess, status: str = "online") -> str:
+    p = sess.persona
     if status == "typing":
         status_html = '<span class="typing-text">typing…</span>'
     elif not sess.is_active:
-        status_html = "lesson finished"
+        status_html = "quiz finished" if sess.kind == "quiz" else "lesson finished"
     else:
-        status_html = f"online · {esc(m.subject)}: {esc(m.concept)}"
-    return (f'<div class="ck hd">{avatar(m.subject, "lg")}<div style="min-width:0">'
-            f'<div class="hd-name">{esc(name)}</div><div class="hd-status">{status_html}</div></div></div>')
+        status_html = f"online · {esc(sess.context)}"
+    return (f'<div class="ck hd">{avatar(sess.subject_label, "lg", p.avatar)}<div style="min-width:0">'
+            f'<div class="hd-name">{esc(p.name)}</div><div class="hd-status">{status_html}</div></div></div>')
 
 
-def header_meter_html(sess: TeachingSession, anim_from: int | None = None) -> str:
-    n = sess.confirmations_required
-    labels = ["Confused", *(["Getting it", "Almost"][: n - 1]), "Gets it"]
-    reached = min(sess.confirmations, n)
-    steps = "".join(f'<span class="{"on" if i <= reached else ""}">{lab}</span>' for i, lab in enumerate(labels))
+def header_meter_html(sess, anim_from: int | None = None) -> str:
+    steps_html = ""
+    if sess.meter_steps:
+        labels, reached = sess.meter_steps
+        steps_html = '<div class="hm-steps">' + "".join(
+            f'<span class="{"on" if i <= reached else ""}">{lab}</span>' for i, lab in enumerate(labels)) + "</div>"
+    else:
+        steps_html = f'<div class="hm-steps"><span class="on">{esc(sess.meter_caption.split(" · ")[0])}</span></div>'
     start = sess.meter if anim_from is None else anim_from
-    return (f'<div class="ck hm" title="Rises only when the judge confirms the misconception is fixed '
-            f'({sess.confirmations}/{n} confirmations)"><div class="hm-row"><span>Understanding</span>'
+    return (f'<div class="ck hm" title="{esc(sess.meter_caption)}. Rises only when the judge confirms.">'
+            f'<div class="hm-row"><span>{esc(sess.meter_label)}</span>'
             f'<span class="hm-val">{sess.meter}%</span></div><div class="hm-track"><div class="hm-fill" '
-            f'style="--from:{start}%;--to:{sess.meter}%;width:{sess.meter}%"></div></div>'
-            f'<div class="hm-steps">{steps}</div></div>')
+            f'style="--from:{start}%;--to:{sess.meter}%;width:{sess.meter}%"></div></div>{steps_html}</div>')
 
 
-def pin_html(sess: TeachingSession, name: str) -> str:
-    m = sess.misconception
-    return (f'<div class="ck pin"><div class="bar"></div><div><b>Your mission:</b> {esc(m.teach_prompt)} '
-            f'<span class="pin-extra">{esc(name)} secretly believes something wrong about it. '
-            f'Only the judge can raise the meter.</span></div></div>')
+def pin_html(sess) -> str:
+    label = "Quiz" if sess.kind == "quiz" else "Your mission"
+    first, _, rest = sess.mission.partition(". ")
+    return (f'<div class="ck pin"><div class="bar"></div><div><b>{label}:</b> {esc(first)}. '
+            f'<span class="pin-extra">{esc(rest)}</span></div></div>')
 
 
 def chip(text: str, kind: str = "") -> str:
@@ -325,11 +361,12 @@ def typing_bubble() -> str:
     return '<div class="msg in"><div class="bubble"><span class="typing"><i></i><i></i><i></i></span></div></div>'
 
 
-def notice_chips(turn, name: str, show_judge: bool) -> str:
+def notice_chips(turn, name: str, show_judge: bool, mode: str = "teach") -> str:
+    chips = QUIZ_CHIPS if mode == "quiz" else NOTICE_CHIPS
     out = []
     for ev in turn.events:
-        if ev in NOTICE_CHIPS:
-            kind, template = NOTICE_CHIPS[ev]
+        if ev in chips:
+            kind, template = chips[ev]
             text = template.format(name=esc(name), meter=turn.meter_after,
                                    error=esc((turn.error or "unknown error").rstrip(".")))
             out.append(chip(text, kind))
@@ -347,41 +384,47 @@ def pending_html(text: str, tz: str | None) -> str:
             f'{typing_bubble()}</div>')
 
 
-def conversation_html(sess: TeachingSession, name: str, tz: str | None, show_judge: bool) -> str:
+def conversation_html(sess, tz: str | None, show_judge: bool) -> str:
     """The whole chat as one HTML block."""
-    m = sess.misconception
-    parts = ['<div class="ck cv">', chip("Today", "date"),
-             chip(f"🔒 {esc(name)} has one hidden misconception about {esc(m.concept.lower())}. "
-                  "The understanding meter only rises when an independent judge confirms it's fixed.", "info")]
+    name = sess.persona.name
+    parts = ['<div class="ck cv">', chip("Today", "date"), chip(esc(sess.intro_chip), "info")]
     for turn in sess.turns:
         when = fmt_time(turn.at, tz)
         if turn.role == "teacher":
             parts.append(_bubble(turn.text, "out", when))
-            parts.append(notice_chips(turn, name, show_judge))
+            parts.append(notice_chips(turn, name, show_judge, sess.kind))
         else:
             parts.append(_bubble(turn.text, "in", when))
     if not sess.is_active:
-        reason = {"understood": f"🎉 {esc(name)} gets it now! Lesson complete.",
-                  "max_turns": "⏱️ Out of teaching turns. Lesson over.",
-                  "ended_by_user": "Lesson ended."}.get(sess.end_reason or "", "Lesson over.")
-        parts.append(chip(reason, "ok" if sess.end_reason == "understood" else ""))
+        if sess.kind == "quiz":
+            reason = f"📝 Quiz finished: {sess.correct}/{len(sess.quiz.questions)} answers confirmed correct."
+            ok = sess.correct == len(sess.quiz.questions)
+        else:
+            reason = {"understood": f"🎉 {esc(name)} gets it now! Lesson complete.",
+                      "max_turns": "⏱️ Out of teaching turns. Lesson over."}.get(sess.end_reason or "", "Lesson ended.")
+            ok = sess.end_reason == "understood"
+        parts.append(chip(reason, "ok" if ok else ""))
     parts.append("</div>")
     return "".join(parts)
 
 
-def chat_row_html(sess: TeachingSession, name: str, tz: str | None, active: bool) -> str:
-    m = sess.misconception
+def chat_row_html(sess, tz: str | None, active: bool) -> str:
+    p = sess.persona
     last = sess.turns[-1]
-    prefix = "You: " if last.role == "teacher" else f"{name}: "
+    prefix = "You: " if last.role == "teacher" else f"{p.name}: "
     preview = ("🗺️ Gap map ready · " if not sess.is_active else "") + prefix + last.text
-    if sess.end_reason == "understood":
-        badge = '<span class="badge done" title="Understood">✓✓</span>'
-    elif sess.meter:
-        badge = f'<span class="badge" title="Understanding meter">{sess.meter}%</span>'
+    if sess.kind == "quiz":
+        total = len(sess.quiz.questions)
+        done = not sess.is_active and sess.correct == total
+        badge = ('<span class="badge done" title="All correct">✓✓</span>' if done
+                 else f'<span class="badge" title="Correct answers">{sess.correct}/{total}</span>' if sess.correct else "")
+        title = f"📝 {sess.title}"
     else:
-        badge = ""
-    return (f'<div class="ck row {"active" if active else ""}">{avatar(m.subject)}<div class="row-main">'
-            f'<div class="row-top"><span class="row-title">{esc(m.concept)}</span>'
+        badge = ('<span class="badge done" title="Understood">✓✓</span>' if sess.end_reason == "understood"
+                 else f'<span class="badge" title="Understanding meter">{sess.meter}%</span>' if sess.meter else "")
+        title = sess.title
+    return (f'<div class="ck row {"active" if active else ""}">{avatar(sess.subject_label, "", p.avatar)}<div class="row-main">'
+            f'<div class="row-top"><span class="row-title">{esc(title)}</span>'
             f'<span class="row-time">{fmt_time(last.at, tz)}</span></div>'
             f'<div class="row-bot"><span class="row-prev">{esc(preview)}</span>{badge}</div></div></div>')
 
@@ -432,3 +475,49 @@ def home_steps_html(n_misconceptions: int, subjects: list[str]) -> str:
             f'<div>📚 {" · ".join(esc(s) for s in subjects)}</div><div>⚖️ Judge-gated meter</div>'
             f'<div>🗺️ Gap map at the end</div></div>'
             f'<div class="ck home-foot">🔒 Only the judge can raise the understanding meter.</div>')
+
+
+def quiz_gap_html(gm, name: str) -> str:
+    ok = gm.correct == gm.total
+    banner = f'<div class="gm-banner {"ok" if ok else "warn"}">{esc(gm.headline)}</div>'
+    weak = ""
+    if gm.weak_topics:
+        weak = ('<div class="gm-topics"><small>Topics to review</small>'
+                + "".join(f"<span>{esc(t)}</span>" for t in gm.weak_topics) + "</div>")
+    if gm.not_reached:
+        weak += ('<div class="gm-topics"><small>Not reached</small>'
+                 + "".join(f'<span class="nr">{esc(t)}</span>' for t in gm.not_reached) + "</div>")
+    cls = {"correct": "covered", "partial": "partial", "missed": "missing", "skipped": "missing", "unanswered": "unassessed"}
+    mark = {"correct": "✓", "partial": "½", "missed": "✕", "skipped": "»", "unanswered": "–"}
+    label = {"correct": "Correct", "partial": "Partly right", "missed": "Not yet", "skipped": "Skipped",
+             "unanswered": "Not reached"}
+    items = []
+    for i, it in enumerate(gm.items, 1):
+        detail = ""
+        if it["status"] != "correct" and it["missing"]:
+            detail += f"<small>Missing: {esc('; '.join(it['missing']))}</small>"
+        if it["covered"] and it["status"] != "correct":
+            detail += f"<small>Covered: {esc('; '.join(it['covered']))}</small>"
+        if it["model_answer"]:
+            detail += (f'<details class="gm-details"><summary>Model answer</summary>'
+                       f'<p>{esc(it["model_answer"])}</p></details>')
+        items.append(f'<li class="{cls[it["status"]]}"><span class="dot">{mark[it["status"]]}</span><div>'
+                     f'<b>Q{i}. {esc(it["question"])}</b><p>{esc(it["topic"])} · {label[it["status"]]}</p>{detail}</div></li>')
+    s = gm.stats
+    stats = [(gm.teacher_turns, "answers sent"), (f"{gm.correct}/{gm.total}", "confirmed correct"),
+             (s["clarifications"], "clarifications"),
+             (s["off_topic"] + s["meta"] + s["judge_failures"] + s["student_fallbacks"], "off-topic / fallbacks")]
+    stats_html = "".join(f"<div><b>{v}</b><span>{lab}</span></div>" for v, lab in stats)
+    return (f'<div class="ck"><div class="gm-head"><div class="gm-icon">📝</div><div>'
+            f'<div class="gm-title">Quiz gap map</div><div class="gm-sub">{esc(gm.context)} · readiness {gm.meter}%'
+            f'</div></div></div>{banner}{weak}<ul class="gm-points">{"".join(items)}</ul>'
+            f'<div class="gm-stats">{stats_html}</div>'
+            f'<div class="gm-chart-title" style="margin-top:14px">Answer by answer: judge confidence (dots) '
+            f'and exam readiness (line)</div></div>')
+
+
+def syllabus_summary_html(syl) -> str:
+    n_sem, n_course, n_unit, n_topic = syl.counts
+    return (f'<div class="ck syl-sum"><div class="gm-icon">📚</div><div><div class="gm-title">{esc(syl.title)}</div>'
+            f'<div class="gm-sub">{n_sem} semester{"s" * (n_sem != 1)} · {n_course} course{"s" * (n_course != 1)} · '
+            f'{n_unit} units · {n_topic} topics{" · " + esc(syl.source) if syl.source else ""}</div></div></div>')

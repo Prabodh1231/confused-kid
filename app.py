@@ -1,5 +1,5 @@
 """Confused Kid: a messenger-style Streamlit app where you teach an AI student that secretly
-holds a misconception.
+holds a misconception, built-in or generated from your own syllabus.
 
 Run:  streamlit run app.py
 """
@@ -9,20 +9,31 @@ from __future__ import annotations
 import json
 import os
 import random
+from pathlib import Path
 
 import altair as alt
 import pandas as pd
 import streamlit as st
 
 from confused_kid import chat_ui as ui
-from confused_kid.bank import load_bank
+from confused_kid.bank import load_bank, misconception_to_dict, parse_misconception
 from confused_kid.config import (KEY_VARS, PROVIDER_LABELS, PROVIDERS, Settings, build_components,
                                  default_models, resolve_provider)
-from confused_kid.engine import GapMap, TeachingSession
+from confused_kid.engine import TeachingSession
+from confused_kid.generate import GenerationError, generate_lesson, generate_quiz, offline_quiz, structure_syllabus
+from confused_kid.ingest import UPLOAD_TYPES, IngestError, extract_text
+from confused_kid.llm import LLMError
+from confused_kid.personas import CLASSMATE
+from confused_kid.quiz import QuizSession, quiz_from_dict, quiz_to_dict
+from confused_kid.syllabus import DEFAULT_STORE, Syllabus, SyllabusStore, parse_syllabus_text
 
 st.set_page_config(page_title="Confused Kid", page_icon="🧒", layout="wide", initial_sidebar_state="auto")
 
 SUBJECT_BUTTONS = [("Physics", "⚛️"), ("Biology", "🌱"), ("Math", "➗"), ("Surprise", "🎲")]
+SAMPLE_SYLLABUS = Path(__file__).resolve().parent / "data" / "sample_syllabus.txt"
+OUTCOME_COLORS = {"Resolved": "#00a884", "Correct": "#00a884", "Not resolved": "#e5534b", "Not yet": "#e5534b",
+                  "Unsure (clarify)": "#e9b949", "Judge unavailable": "#8696a0", "Off-topic": "#b7c0c6",
+                  "Skipped": "#b7c0c6"}
 
 
 # --------------------------------------------------------------------------- setup
@@ -60,14 +71,26 @@ def browser_tz() -> str | None:
 def init_state(env: dict[str, str]) -> None:
     ss = st.session_state
     ss.setdefault("provider", resolve_provider(env.get("LLM_PROVIDER"), env))
-    ss.setdefault("session", None)        # the open lesson
-    ss.setdefault("lessons", [])          # every lesson in this browser session (the chat list)
+    ss.setdefault("session", None)        # the open chat (teach or quiz)
+    ss.setdefault("lessons", [])          # every chat in this browser session (the chat list)
+    ss.setdefault("view", "chat")         # "chat" or "syllabus"
     ss.setdefault("recent", [])
     ss.setdefault("components", None)
     ss.setdefault("anim_from", None)
     ss.setdefault("celebrated", set())
     ss.setdefault("show_judge", False)
     ss.setdefault("start_error", None)
+    ss.setdefault("syl_draft", None)
+    ss.setdefault("syl_msg", None)
+    if "store" not in ss:
+        ss.store = SyllabusStore(Path(env.get("CK_SYLLABUS_DIR") or DEFAULT_STORE))
+        ss.syllabi = {s.id: s for s in ss.store.load_all()}
+
+
+def components():
+    """(student, judge, backend, error) for the current provider; backend is None in mock mode."""
+    _, student, judge, error = st.session_state.components or (None, None, None, "Provider not ready.")
+    return student, judge, getattr(student, "backend", None), error
 
 
 # --------------------------------------------------------------------------- callbacks
@@ -75,15 +98,26 @@ def switch_to_mock() -> None:
     st.session_state.provider = "mock"
 
 
+def go(view: str) -> None:
+    st.session_state.view = view
+
+
+def open_chat(sess) -> None:
+    ss = st.session_state
+    ss.lessons.append(sess)
+    ss.session = sess
+    ss.view, ss.anim_from, ss.start_error = "chat", None, None
+
+
 def start_lesson(subject: str | None = None, lesson_id: str | None = None) -> None:
     ss = st.session_state
     bank = get_bank()
-    _, student, judge, error = ss.components or (None, None, None, "Provider not ready.")
+    student, judge, _, error = components()
     if student is None:
         ss.start_error = error or "Provider not ready."
         return
     if subject not in bank.subjects:
-        subject = None                     # "Surprise me"
+        subject = None                     # "Surprise"
     try:
         m = bank.get(lesson_id) if lesson_id else None
     except KeyError:
@@ -91,21 +125,18 @@ def start_lesson(subject: str | None = None, lesson_id: str | None = None) -> No
     m = m or bank.pick(subject, random.Random(), exclude=set(ss.recent))
     ss.recent = ([m.id] + ss.recent)[: max(len(bank.misconceptions) - 2, 1)]
     settings: Settings | None = ss.get("_settings")
-    sess = TeachingSession(
+    open_chat(TeachingSession(
         m, student, judge, student_name=bank.student_name,
         threshold=settings.threshold if settings else 0.6,
         max_turns=settings.max_turns if settings else 10,
         confirmations_required=settings.confirmations if settings else 2,
-    )
-    ss.lessons.append(sess)
-    ss.session = sess
-    ss.anim_from, ss.start_error = None, None
+    ))
 
 
 def open_lesson(index: int) -> None:
     ss = st.session_state
     ss.session = ss.lessons[index]
-    ss.anim_from = None
+    ss.view, ss.anim_from = "chat", None
 
 
 def end_lesson() -> None:
@@ -116,24 +147,25 @@ def end_lesson() -> None:
 # --------------------------------------------------------------------------- sidebar (chat list)
 def sidebar(env: dict[str, str], bank, tz: str | None) -> tuple[Settings, str | None]:
     ss = st.session_state
-    name = bank.student_name
     with st.sidebar:
-        st.html(f'<div class="ck"><div class="side-top"><span class="side-title">Chats</span></div>'
-                f'<div class="side-sub">Teach {name} and fix what he secretly gets wrong</div>'
-                f'<div class="side-label">New chat</div></div>')
+        st.html('<div class="ck"><div class="side-top"><span class="side-title">Chats</span></div>'
+                '<div class="side-sub">Teach a confused student and fix what they secretly get wrong</div>'
+                '<div class="side-label">New chat</div></div>')
         cols = st.columns(2, gap="small")
         for i, (subject, icon) in enumerate(SUBJECT_BUTTONS):
             cols[i % 2].button(subject, icon=icon, key=f"new_{subject}", on_click=start_lesson,
                                kwargs={"subject": subject}, width="stretch")
+        st.button("My syllabus", icon="📚", key="nav_syllabus", on_click=go, args=("syllabus",), width="stretch",
+                  type="primary" if ss.view == "syllabus" else "secondary")
 
-        st.html('<div class="ck side-label">Your lessons</div>')
+        st.html('<div class="ck side-label">Your chats</div>')
         if not ss.lessons:
-            st.html(f'<div class="ck side-empty">No chats yet. Pick a subject above to start teaching {name}.</div>')
+            st.html('<div class="ck side-empty">No chats yet. Pick a subject, or start one from your syllabus.</div>')
         for i in reversed(range(len(ss.lessons))):
             lesson = ss.lessons[i]
             with st.container(key=f"lrow_{i}"):
-                st.html(ui.chat_row_html(lesson, name, tz, active=lesson is ss.session))
-                st.button(f"Open lesson {i + 1}", key=f"lbtn_{i}", on_click=open_lesson, args=(i,))
+                st.html(ui.chat_row_html(lesson, tz, active=lesson is ss.session and ss.view == "chat"))
+                st.button(f"Open chat {i + 1}", key=f"lbtn_{i}", on_click=open_lesson, args=(i,))
 
         st.html('<div class="ck side-label">Settings</div>')
         provider = st.radio("Model provider", PROVIDERS, format_func=PROVIDER_LABELS.get, key="provider")
@@ -151,7 +183,7 @@ def sidebar(env: dict[str, str], bank, tz: str | None) -> tuple[Settings, str | 
                 ) or None
             with st.expander("Models"):
                 student_model = st.text_input("Student model", student_model, key=f"sm_{provider}")
-                judge_model = st.text_input("Judge model", judge_model, key=f"jm_{provider}")
+                judge_model = st.text_input("Judge and generator model", judge_model, key=f"jm_{provider}")
                 if provider == "openrouter":
                     st.caption("Free models end in `:free`. See openrouter.ai/models.")
         with st.expander("Lesson settings"):
@@ -165,19 +197,21 @@ def sidebar(env: dict[str, str], bank, tz: str | None) -> tuple[Settings, str | 
         with st.expander("How it works"):
             st.markdown(
                 "- Each message goes to **two separate model calls**. The **judge** decides whether the "
-                "hidden misconception is fixed and returns `{resolved, confidence, missing_points}`. "
-                "Then the **student** replies in character and probes whatever is still missing.\n"
-                "- The **meter only rises when the judge confirms** the misconception is addressed "
-                f"with confidence ≥ {threshold:.2f}.\n"
-                "- A low-confidence verdict makes the student ask a clarifying question. Off-topic "
-                "messages skip the judge. If an API call fails, the student uses a backup reply and "
-                "the meter pauses for that turn."
+                "hidden misconception is fixed (or your quiz answer is right) and returns "
+                "`{resolved, confidence, missing_points}`. Then the **student** replies in character.\n"
+                "- The **meter only rises when the judge confirms** it, with confidence ≥ "
+                f"{threshold:.2f}.\n"
+                "- Low confidence makes the student ask you to clarify. Off-topic messages skip the "
+                "judge. If an API call fails, the student uses a backup reply and the meter pauses.\n"
+                "- **My syllabus**: upload your syllabus, pick a semester, course and unit, then either "
+                "teach Sam (an AI-generated misconception) or let Sam quiz you."
             )
 
     settings = Settings(provider=provider, api_key=api_key, student_model=student_model.strip(),
                         judge_model=judge_model.strip(), threshold=threshold, max_turns=max_turns,
                         confirmations=confirmations,
                         mock_delay=float(env.get("CK_MOCK_DELAY", "0.8") or 0),
+                        vision_model=env.get("OPENROUTER_VISION_MODEL", "") if provider == "openrouter" else "",
                         student_effort=env.get("ANTHROPIC_STUDENT_EFFORT", "low"),
                         judge_effort=env.get("ANTHROPIC_JUDGE_EFFORT", "medium"))
     return settings, sync_components(settings, bank.student_name)
@@ -186,7 +220,8 @@ def sidebar(env: dict[str, str], bank, tz: str | None) -> tuple[Settings, str | 
 def sync_components(settings: Settings, name: str) -> str | None:
     """(Re)build the student and judge when provider settings change. Returns an error, if any."""
     ss = st.session_state
-    sig = (settings.provider, settings.api_key, settings.student_model, settings.judge_model, settings.mock_delay)
+    sig = (settings.provider, settings.api_key, settings.student_model, settings.judge_model,
+           settings.mock_delay, settings.vision_model)
     if ss.components is None or ss.components[0] != sig:
         try:
             student, judge = build_components(settings, name)
@@ -194,34 +229,34 @@ def sync_components(settings: Settings, name: str) -> str | None:
         except ValueError as e:
             ss.components = (sig, None, None, str(e))
     _, student, judge, error = ss.components
-    sess: TeachingSession | None = ss.session
+    sess = ss.session
     if sess is not None and student is not None:
         sess.set_components(student, judge)
         sess.threshold, sess.max_turns = settings.threshold, settings.max_turns
     return error
 
 
-# --------------------------------------------------------------------------- main pane
-def render_header(sess: TeachingSession, name: str):
+# --------------------------------------------------------------------------- chat pane
+def render_header(sess):
     """Sticky conversation header. Returns a placeholder for the status line ("typing…")."""
     with st.container(key="chathead"):
         c1, c2, c3 = st.columns([6, 3, 0.7], vertical_alignment="center", gap="small")
         with c1:
             status = st.empty()
-            status.html(ui.header_identity_html(sess, name))
+            status.html(ui.header_identity_html(sess))
         with c2:
             st.html(ui.header_meter_html(sess, st.session_state.anim_from))
         with c3:
-            with st.popover(":material/more_vert:", help="Lesson options"):
+            with st.popover(":material/more_vert:", help="Chat options"):
                 st.toggle("Show judge verdicts (spoilers)", key="show_judge")
-                st.button("End lesson and see the gap map", key="end", on_click=end_lesson,
-                          disabled=not sess.is_active, width="stretch")
-        st.html(ui.pin_html(sess, name))
+                label = "End quiz and see the gap map" if sess.kind == "quiz" else "End lesson and see the gap map"
+                st.button(label, key="end", on_click=end_lesson, disabled=not sess.is_active, width="stretch")
+        st.html(ui.pin_html(sess))
     st.session_state.anim_from = None
     return status
 
 
-def render_alerts(sess: TeachingSession | None, settings: Settings, comp_error: str | None) -> None:
+def render_alerts(sess, settings: Settings, comp_error: str | None) -> None:
     ss = st.session_state
     msg = None
     if ss.start_error:
@@ -230,7 +265,7 @@ def render_alerts(sess: TeachingSession | None, settings: Settings, comp_error: 
         msg = f"{comp_error} Paste a key under Settings in the sidebar, or switch to offline mock mode."
     elif (sess is not None and sess.last_error is not None and sess.last_error.persistent
           and settings.provider != "mock" and sess.is_active):
-        msg = f"{sess.last_error.user_message()} The lesson can keep going in offline mock mode."
+        msg = f"{sess.last_error.user_message()} The chat can keep going in offline mock mode."
     if not msg:
         return
     with st.container(key="alertbar"):
@@ -239,22 +274,22 @@ def render_alerts(sess: TeachingSession | None, settings: Settings, comp_error: 
             st.button("Use offline mock mode", on_click=switch_to_mock, key="mock_switch", type="primary")
 
 
-def timeline_chart(gm: GapMap, threshold: float):
+def timeline_chart(timeline: list[dict], threshold: float):
     rows = []
-    for t in gm.timeline:
+    for t in timeline:
         rows.append({"Turn": t["turn"], "Series": "Meter", "Value": t["meter"], "Outcome": t["outcome"]})
-        # Turns with no verdict (off-topic, judge unavailable) sit on the baseline.
+        # Turns with no verdict (off-topic, skipped, judge unavailable) sit on the baseline.
         conf = round(t["confidence"] * 100) if t["confidence"] is not None else 0
         rows.append({"Turn": t["turn"], "Series": "Judge confidence", "Value": conf, "Outcome": t["outcome"]})
     if not rows:
         return None
     df = pd.DataFrame(rows)
-    x = alt.X("Turn:O", title="Teaching turn", axis=alt.Axis(labelAngle=0))
+    present = [o for o in OUTCOME_COLORS if o in set(df.Outcome)]
+    x = alt.X("Turn:O", title="Turn", axis=alt.Axis(labelAngle=0))
     y = alt.Y("Value:Q", title="%", scale=alt.Scale(domain=[0, 100]))
     meter = alt.Chart(df[df.Series == "Meter"]).mark_line(interpolate="step-after", strokeWidth=3,
                                                           color="#00a884").encode(x=x, y=y)
-    colors = alt.Scale(domain=["Resolved", "Not resolved", "Unsure (clarify)", "Judge unavailable", "Off-topic"],
-                       range=["#00a884", "#e5534b", "#e9b949", "#8696a0", "#b7c0c6"])
+    colors = alt.Scale(domain=present, range=[OUTCOME_COLORS[o] for o in present])
     conf = alt.Chart(df[df.Series == "Judge confidence"]).mark_circle(size=130, opacity=.95).encode(
         x=x, y=y, color=alt.Color("Outcome:N", scale=colors,
                                   legend=alt.Legend(orient="bottom", title=None, columns=3, labelLimit=220)),
@@ -263,24 +298,59 @@ def timeline_chart(gm: GapMap, threshold: float):
     return (rule + meter + conf).properties(height=220)
 
 
-def render_gap_map(sess: TeachingSession, name: str) -> None:
+def render_gap_map(sess) -> None:
     gm = sess.gap_map()
-    last = sess.turns[-1].text if sess.turns and sess.turns[-1].role == "student" else None
+    name = sess.persona.name
+    if sess.kind == "quiz":
+        html, slug = ui.quiz_gap_html(gm, name), sess.quiz.id
+    else:
+        last = sess.turns[-1].text if sess.turns and sess.turns[-1].role == "student" else None
+        html, slug = ui.gap_map_html(gm, name, last), sess.misconception.id
     with st.container(key="gapcard"):
-        st.html(ui.gap_map_html(gm, name, last))
-        chart = timeline_chart(gm, sess.threshold)
+        st.html(html)
+        chart = timeline_chart(gm.timeline, sess.threshold)
         if chart is not None:
             st.altair_chart(chart, width="stretch")
         transcript = [t.to_dict() for t in sess.turns]
         with st.container(horizontal=True):
-            st.download_button("Gap map (.md)", gm.to_markdown(), file_name=f"gap-map-{sess.misconception.id}.md",
+            st.download_button("Gap map (.md)", gm.to_markdown(), file_name=f"gap-map-{slug}.md",
                                mime="text/markdown", icon=":material/download:")
             st.download_button("Session (.json)",
-                               json.dumps({"gap_map": gm.to_dict(), "transcript": transcript}, indent=2),
-                               file_name=f"session-{sess.misconception.id}.json", mime="application/json",
+                               json.dumps({"gap_map": gm.to_dict(), "transcript": transcript}, indent=2, default=list),
+                               file_name=f"session-{slug}.json", mime="application/json",
                                icon=":material/download:")
-            st.button("Teach another concept", on_click=start_lesson, type="primary",
-                      kwargs={"subject": sess.misconception.subject}, key="again")
+            if sess.kind == "quiz" or getattr(sess.misconception, "source", "bank") == "syllabus":
+                st.button("Back to my syllabus", on_click=go, args=("syllabus",), type="primary", key="again",
+                          icon="📚")
+            else:
+                st.button("Teach another concept", on_click=start_lesson, type="primary",
+                          kwargs={"subject": sess.misconception.subject}, key="again")
+
+
+def render_chat(sess, settings: Settings, comp_error: str | None, tz: str | None) -> None:
+    ss = st.session_state
+    status = render_header(sess)
+    render_alerts(sess, settings, comp_error)
+    st.html(ui.conversation_html(sess, tz, ss.show_judge))
+    if sess.is_active:
+        placeholder = "Type your answer (or “skip”)" if sess.kind == "quiz" else "Type a message"
+        prompt = st.chat_input(placeholder, max_chars=1500, disabled=comp_error is not None)
+        if prompt:
+            # Show the message right away, with the student typing, while the model calls run.
+            status.html(ui.header_identity_html(sess, status="typing"))
+            st.html(ui.pending_html(prompt, tz))
+            before = sess.meter
+            sess.teach(prompt)
+            if sess.meter != before:
+                ss.anim_from = before
+            st.rerun()
+    else:
+        celebrate = sess.end_reason == "understood" or (sess.kind == "quiz" and sess.correct == len(sess.quiz.questions))
+        if celebrate and id(sess) not in ss.celebrated:
+            st.balloons()
+            ss.celebrated.add(id(sess))
+        render_gap_map(sess)
+        st.chat_input("Finished. Start a new chat.", disabled=True)
 
 
 def render_home(bank, settings: Settings, comp_error: str | None) -> None:
@@ -290,9 +360,256 @@ def render_home(bank, settings: Settings, comp_error: str | None) -> None:
         for col, (subject, icon) in zip(cols, SUBJECT_BUTTONS):
             col.button(subject, icon=icon, key=f"home_{subject}", on_click=start_lesson,
                        kwargs={"subject": subject}, width="stretch", disabled=comp_error is not None)
+        st.button("Use my own syllabus: teach Sam, or get quizzed on a unit", icon="📚", key="home_syllabus",
+                  on_click=go, args=("syllabus",), width="stretch")
     render_alerts(None, settings, comp_error)
     st.html(ui.home_steps_html(len(bank.misconceptions), bank.subjects))
     st.html(f'<div class="ck home-foot" style="margin-top:4px">Model: {ui.esc(settings.label)}</div>')
+
+
+# --------------------------------------------------------------------------- syllabus page
+def _save_syllabus(syl: Syllabus) -> None:
+    ss = st.session_state
+    ss.syllabi[syl.id] = syl
+    ss.store.save(syl)
+
+
+def _read_syllabus(title: str, upload, pasted: str, backend) -> None:
+    """Read an upload or pasted text into a draft for review. Results go to session state."""
+    ss = st.session_state
+    notes: list[str] = []
+    if upload is not None and upload.name.lower().endswith(".json"):
+        try:
+            syl = Syllabus.from_dict(json.loads(upload.getvalue().decode("utf-8")))
+        except (ValueError, UnicodeDecodeError, AttributeError, TypeError) as e:
+            ss.syl_msg = ("error", f"That JSON file isn't a Confused Kid syllabus export ({type(e).__name__}).")
+            return
+        _save_syllabus(syl)
+        ss.syl_msg = ("ok", f"Imported “{syl.title}” with its saved lessons and quizzes.")
+        return
+    if upload is not None:
+        try:
+            ex = extract_text(upload.name, upload.getvalue(), backend)
+        except IngestError as e:
+            ss.syl_msg = ("error", str(e))
+            return
+        except LLMError as e:
+            ss.syl_msg = ("error", f"Couldn't read the image: {e.user_message()}")
+            return
+        text, source, notes = ex.text, upload.name, ex.notes
+    elif pasted.strip():
+        text, source = pasted, "pasted text"
+    else:
+        ss.syl_msg = ("error", "Upload a file or paste your syllabus text first.")
+        return
+    syl = parse_syllabus_text(text, title=title.strip(), source=source)
+    method = "Read offline"
+    if not syl.semesters and backend is not None:
+        try:
+            syl, more = structure_syllabus(backend, text, title=title.strip(), source=source)
+            notes += more
+            method = "Read with AI"
+        except (LLMError, GenerationError) as e:
+            msg = e.user_message() if isinstance(e, LLMError) else str(e)
+            notes.append(f"The AI couldn't structure it either: {msg}")
+    if not syl.semesters:
+        notes.append("No units were found automatically. Add rows in the table below, or try “Re-read with AI”.")
+    ss.syl_draft = {"title": title.strip() or syl.title, "source": source, "text": text, "rows": syl.to_rows(),
+                    "notes": notes, "method": method}
+    ss.syl_msg = None
+
+
+def render_syllabus_add(backend) -> None:
+    ss = st.session_state
+    st.html('<div class="ck syl-step">Add a syllabus</div>')
+    st.caption("PDF, Word or text files are read offline. Photos and scanned PDFs need an AI model "
+               "(OpenRouter or Anthropic). A .json export from this app re-imports a saved syllabus.")
+    upload = st.file_uploader("Syllabus file", type=[*UPLOAD_TYPES, "json"], key="syl_file")
+    pasted = st.text_area("…or paste the syllabus text", key="syl_paste", height=120,
+                          placeholder="SEMESTER III\nCourse Code: CS301  Course Title: Data Structures\nUNIT I: …")
+    title = st.text_input("Name (optional)", key="syl_title", placeholder="e.g. B.Tech CSE, 2nd year")
+    c1, c2 = st.columns(2)
+    if c1.button("Read syllabus", type="primary", key="syl_read", width="stretch"):
+        with st.spinner("Reading your syllabus…"):
+            _read_syllabus(title, upload, pasted, backend)
+        st.rerun()
+    if c2.button("Try the sample syllabus", key="syl_sample", width="stretch"):
+        _read_syllabus(title or "Sample: B.Tech CSE", None, SAMPLE_SYLLABUS.read_text(encoding="utf-8"), backend)
+        ss.syl_draft["source"] = "sample syllabus"
+        st.rerun()
+
+
+def render_syllabus_review(backend) -> None:
+    ss = st.session_state
+    d = ss.syl_draft
+    st.html('<div class="ck syl-step">Review what was found</div>')
+    n_units = len(d["rows"])
+    st.caption(f"{d['method']} from {d['source']}: {n_units} unit{'s' * (n_units != 1)}. Fix anything that looks "
+               "wrong. Topics are separated by semicolons. Add or delete rows as needed.")
+    for note in d["notes"]:
+        st.info(note)
+    rows = d["rows"] or [{"Semester": "Semester I", "Course code": "", "Course": "", "Unit": "Unit I",
+                          "Unit title": "", "Topics": ""}]
+    edited = st.data_editor(pd.DataFrame(rows), num_rows="dynamic", width="stretch", key="syl_editor",
+                            column_config={"Topics": st.column_config.TextColumn(width="large")})
+    title = st.text_input("Syllabus name", d["title"], key="syl_draft_title")
+    c1, c2, c3 = st.columns(3)
+    if c1.button("Save syllabus", type="primary", key="syl_save", width="stretch"):
+        syl = Syllabus.from_rows(edited.fillna("").to_dict("records"), title=title or "My syllabus", source=d["source"])
+        if not syl.semesters:
+            st.error("There are no units to save yet. Fill in at least a course and a unit.")
+        else:
+            if syl.id in ss.syllabi:                # keep generated lessons when re-saving
+                old = ss.syllabi[syl.id]
+                syl.lessons, syl.quizzes = old.lessons, old.quizzes
+            _save_syllabus(syl)
+            ss.syl_draft, ss.syl_msg = None, ("ok", f"Saved “{syl.title}”. Pick a unit below to start.")
+            ss.syl_pick = syl.id
+            st.rerun()
+    if c2.button("Re-read with AI", key="syl_ai", width="stretch", disabled=backend is None,
+                 help=None if backend else "Needs OpenRouter or Anthropic (see Settings)."):
+        with st.spinner("Asking the AI to structure your syllabus…"):
+            try:
+                syl, notes = structure_syllabus(backend, d["text"], title=title, source=d["source"])
+                d.update(rows=syl.to_rows(), notes=notes, method="Read with AI")
+                st.session_state.pop("syl_editor", None)
+            except (LLMError, GenerationError) as e:
+                d["notes"] = [e.user_message() if isinstance(e, LLMError) else str(e)]
+        st.rerun()
+    if c3.button("Discard", key="syl_discard", width="stretch"):
+        ss.syl_draft = None
+        st.rerun()
+    with st.expander("Text that was read"):
+        st.text(d["text"][:20000] + ("\n…" if len(d["text"]) > 20000 else ""))
+
+
+def _unit_lessons(syl: Syllabus, context: str) -> list[dict]:
+    return [m for m in syl.lessons if m.get("context") == context]
+
+
+def _unit_quizzes(syl: Syllabus, context: str) -> list[dict]:
+    return [q for q in syl.quizzes if q.get("context") == context]
+
+
+def render_syllabus_start(backend, settings: Settings) -> None:
+    ss = st.session_state
+    student, judge, _, comp_error = components()
+    ids = list(ss.syllabi)
+    if ss.get("syl_pick") not in ids:
+        ss.syl_pick = ids[-1]
+    st.html('<div class="ck syl-step">Start a chat from your syllabus</div>')
+    if len(ids) > 1:
+        st.selectbox("Syllabus", ids, format_func=lambda i: ss.syllabi[i].title, key="syl_pick")
+    syl = ss.syllabi[ss.syl_pick]
+    st.html(ui.syllabus_summary_html(syl))
+    c1, c2 = st.columns(2)
+    sem = c1.selectbox("Semester", [s.label for s in syl.semesters], key=f"pick_sem_{syl.id}")
+    course_names = [c.display for c in syl.semester(sem).courses]
+    course_name = c2.selectbox("Course", course_names, key=f"pick_course_{syl.id}_{sem}")
+    course = syl.course(sem, course_name)
+    c3, c4 = st.columns(2)
+    unit_name = c3.selectbox("Unit", [u.name for u in course.units], key=f"pick_unit_{syl.id}_{course_name}")
+    unit = syl.unit(sem, course_name, unit_name)
+    topic = c4.selectbox("Topic", ["Any topic in this unit", *unit.topics], key=f"pick_topic_{syl.id}_{unit_name}")
+    topic = None if topic.startswith("Any topic") else topic
+    mode = st.segmented_control("Mode", ["Teach Sam", "Quiz me"], default="Teach Sam", key="pick_mode",
+                                help="Teach: Sam gets a hidden misconception about the unit. "
+                                     "Quiz: Sam asks you exam-style questions and the judge grades them.")
+    mode = mode or "Teach Sam"
+    n_questions = 5
+    if mode == "Quiz me":
+        n_questions = st.slider("Questions", 3, 8, 5, key="pick_n")
+    ai = backend is not None
+    if mode == "Teach Sam" and not ai:
+        st.info("Teach mode needs an AI model to invent a realistic misconception for your unit. Choose "
+                "OpenRouter (free models) or Anthropic under Settings in the sidebar. You can still replay saved lessons.")
+    if mode == "Quiz me" and not ai:
+        st.caption("Offline mode: you'll get basic template questions checked by keywords. Choose an AI model "
+                   "under Settings for real exam-style questions and grading.")
+    context = f"{sem} · {course.display} · {unit.name}"
+    start = st.button("Start teaching Sam" if mode == "Teach Sam" else "Start the quiz", type="primary",
+                      key="syl_start", width="stretch",
+                      disabled=student is None or (mode == "Teach Sam" and not ai))
+    if comp_error:
+        st.warning(f"{comp_error} Paste a key under Settings, or switch to offline mock mode.")
+    if start:
+        with st.spinner(f"Sam is reading {unit.name}…"):
+            try:
+                if mode == "Teach Sam":
+                    avoid = [m["misconception"] for m in _unit_lessons(syl, context)]
+                    m = generate_lesson(backend, syl, sem, course, unit, topic, avoid)
+                    syl.lessons.append(misconception_to_dict(m))
+                    _save_syllabus(syl)
+                    open_chat(TeachingSession(m, student, judge, student_name=CLASSMATE.name,
+                                              threshold=settings.threshold, max_turns=settings.max_turns,
+                                              confirmations_required=settings.confirmations))
+                else:
+                    quiz = (generate_quiz(backend, syl, sem, course, unit, n_questions, topic) if ai
+                            else offline_quiz(sem, course, unit, n_questions))
+                    syl.quizzes.append(quiz_to_dict(quiz))
+                    _save_syllabus(syl)
+                    open_chat(QuizSession(quiz, student, judge, threshold=settings.threshold))
+                st.rerun()
+            except LLMError as e:
+                st.error(f"Couldn't generate it: {e.user_message()}")
+            except GenerationError as e:
+                st.error(f"Couldn't generate it: {e} Try again, or pick a specific topic.")
+
+    saved_l, saved_q = _unit_lessons(syl, context), _unit_quizzes(syl, context)
+    if saved_l or saved_q:
+        with st.expander(f"Saved for this unit: {len(saved_l)} lesson(s), {len(saved_q)} quiz(zes). Replays work offline"):
+            for i, raw in enumerate(saved_l):
+                if st.button(f"🧑‍🏫 Teach again: {raw['concept']}", key=f"replay_l_{i}"):
+                    open_chat(TeachingSession(parse_misconception(raw), student, judge, student_name=CLASSMATE.name,
+                                              threshold=settings.threshold, max_turns=settings.max_turns,
+                                              confirmations_required=settings.confirmations))
+                    st.rerun()
+            for i, raw in enumerate(saved_q):
+                label = "AI" if raw.get("source") == "ai" else "offline"
+                if st.button(f"📝 Retake quiz ({len(raw['questions'])} {label} questions)", key=f"replay_q_{i}"):
+                    open_chat(QuizSession(quiz_from_dict(raw), student, judge, threshold=settings.threshold))
+                    st.rerun()
+
+
+def render_syllabus_manage() -> None:
+    ss = st.session_state
+    st.html('<div class="ck syl-step">Saved syllabi</div>')
+    for sid, syl in list(ss.syllabi.items()):
+        c1, c2, c3 = st.columns([6, 2, 2], vertical_alignment="center")
+        with c1:
+            st.html(ui.syllabus_summary_html(syl))
+        c2.download_button("Export", json.dumps(syl.to_dict(), indent=2, ensure_ascii=False),
+                           file_name=f"{sid}.json", mime="application/json", key=f"syl_export_{sid}",
+                           icon=":material/download:", width="stretch")
+        if c3.button("Delete", key=f"syl_del_{sid}", icon=":material/delete:", width="stretch"):
+            ss.store.delete(sid)
+            ss.syllabi.pop(sid, None)
+            st.rerun()
+
+
+def render_syllabus_page(settings: Settings) -> None:
+    ss = st.session_state
+    _, _, backend, _ = components()
+    with st.container(key="sylpage"):
+        st.html('<div class="ck"><div class="syl-title">📚 My syllabus</div><div class="syl-sub">Upload your '
+                'syllabus, pick a semester, course and unit, then choose: <b>Teach Sam</b> (Sam, a confused '
+                'classmate, gets an AI-generated misconception about the unit for you to fix) or <b>Quiz me</b> '
+                '(Sam asks you exam-style questions and the judge grades each answer).</div></div>')
+        if ss.syl_msg:
+            kind, text = ss.syl_msg
+            (st.success if kind == "ok" else st.error)(text)
+        if ss.syllabi and not ss.syl_draft:
+            render_syllabus_start(backend, settings)
+            st.divider()
+        if ss.syl_draft:
+            render_syllabus_review(backend)
+        else:
+            with st.expander("Add a syllabus", expanded=not ss.syllabi):
+                render_syllabus_add(backend)
+        if ss.syllabi and not ss.syl_draft:
+            render_syllabus_manage()
+        st.caption("Syllabi and generated lessons are saved on this server and in your exports. "
+                   "Nothing is sent anywhere except to the model provider you choose.")
 
 
 # --------------------------------------------------------------------------- main
@@ -305,38 +622,17 @@ def main() -> None:
     settings, comp_error = sidebar(env, bank, tz)
     st.session_state._settings = settings
     ss = st.session_state
-    name = bank.student_name
 
     # Deep link for demos: ?lesson=<misconception id> starts that lesson directly.
     if ss.session is None and "lesson" in st.query_params and comp_error is None:
         start_lesson(lesson_id=st.query_params["lesson"])
 
-    sess: TeachingSession | None = ss.session
-    if sess is None:
+    if ss.view == "syllabus":
+        render_syllabus_page(settings)
+    elif ss.session is None:
         render_home(bank, settings, comp_error)
-        return
-
-    status = render_header(sess, name)
-    render_alerts(sess, settings, comp_error)
-    st.html(ui.conversation_html(sess, name, tz, ss.show_judge))
-
-    if sess.is_active:
-        prompt = st.chat_input("Type a message", max_chars=1500, disabled=comp_error is not None)
-        if prompt:
-            # Show the message right away, with the student typing, while the two model calls run.
-            status.html(ui.header_identity_html(sess, name, status="typing"))
-            st.html(ui.pending_html(prompt, tz))
-            before = sess.meter
-            sess.teach(prompt)
-            if sess.meter != before:
-                ss.anim_from = before
-            st.rerun()
     else:
-        if sess.end_reason == "understood" and id(sess) not in ss.celebrated:
-            st.balloons()
-            ss.celebrated.add(id(sess))
-        render_gap_map(sess, name)
-        st.chat_input("Lesson over. Start a new chat.", disabled=True)
+        render_chat(ss.session, settings, comp_error, tz)
 
 
 main()

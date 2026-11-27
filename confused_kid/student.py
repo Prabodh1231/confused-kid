@@ -8,7 +8,8 @@ from typing import Protocol
 from .bank import Misconception
 from .core import Directive, Turn
 from .llm import LLMBackend, LLMError
-from .prompts import build_student_messages, build_student_system
+from .personas import persona_for
+from .prompts import build_quiz_student_system, build_student_messages, build_student_system
 
 
 class Student(Protocol):
@@ -57,6 +58,34 @@ def fallback_reply(m: Misconception, transcript: list[Turn], d: Directive, name:
     return m.opening_line
 
 
+_PRAISE = ["Ohh, that makes sense now. Thanks!", "Got it! That's way clearer.", "Nice, that clicked for me."]
+
+
+def fallback_quiz_reply(quiz, q, transcript: list[Turn], d: Directive, name: str = "Sam") -> str:
+    """Canned quiz-mode replies for the offline student and for API failures."""
+    n = sum(1 for t in transcript if t.role == "teacher")
+    last_teacher = next((t.text for t in reversed(transcript) if t.role == "teacher"), "")
+    if d.mode == "praise":
+        return _PRAISE[(quiz.questions.index(q) if q in quiz.questions else n) % len(_PRAISE)]
+    if d.mode == "move_on":
+        return "Hmm, I'm still a bit fuzzy on that one. I'll review it later."
+    if d.mode == "skip_ack":
+        return "No worries, let's skip that one."
+    if d.mode == "done":
+        return "That's all my questions. Thanks a lot, this really helped!"
+    if d.mode == "redirect" and d.meta:
+        return f"Haha, I'm just {name}, cramming for this exam! Can you help me with this one? {q.question}"
+    if d.mode == "redirect":
+        return f"Haha, maybe later! Can you help me with this one first? {q.question}"
+    if d.mode == "clarify" and d.after_failure:
+        return "Sorry, I lost my train of thought. Can you say that another way?"
+    if d.mode == "clarify":
+        return f"Wait, what do you mean by “{_snippet(last_teacher)}”? Can you explain it another way?"
+    if d.mode == "probe" and d.focus is not None:
+        return d.focus.probe or f"Okay, but what about this part: {d.focus.text.rstrip('.').lower()}?"
+    return f"Hmm, can you explain a bit more? {q.question}"
+
+
 def clean_student_text(text: str, name: str) -> str:
     """Strip speaker labels ("Milo:", "**Student (Milo):**") and stray quotes a model may add."""
     prefix = re.compile(rf"^\**\s*(?:student|{re.escape(name)})\s*(?:\([^)]*\))?\s*\**\s*:\s*\**\s*",
@@ -72,11 +101,22 @@ class LLMStudent:
         self.backend = backend
         self.name = name
 
-    def reply(self, m: Misconception, transcript: list[Turn], directive: Directive) -> str:
-        system = build_student_system(m, directive, self.name)
+    def quiz_reply(self, quiz, q, transcript: list[Turn], directive: Directive) -> str:
+        persona = persona_for(quiz.persona)
+        system = build_quiz_student_system(quiz, q, directive, persona)
         text = self.backend.complete(role="student", system=system,
                                      messages=build_student_messages(transcript))
-        text = clean_student_text(text, self.name)
+        text = clean_student_text(text, persona.name)
+        if not text:
+            raise LLMError("empty", "Student reply was empty after cleanup.")
+        return text
+
+    def reply(self, m: Misconception, transcript: list[Turn], directive: Directive) -> str:
+        persona = persona_for(m.persona)
+        system = build_student_system(m, directive, persona)
+        text = self.backend.complete(role="student", system=system,
+                                     messages=build_student_messages(transcript))
+        text = clean_student_text(text, persona.name)
         if not text:
             raise LLMError("empty", "Student reply was empty after cleanup.")
         return text

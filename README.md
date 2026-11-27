@@ -12,6 +12,44 @@ when the judge confirms it, and the lesson ends with a **gap map** of which key 
 |---|---|---|
 | ![Gap map](docs/gap-map.png) | ![Dark mode](docs/dark.png) | ![Phone](docs/mobile.png) |
 
+## Your own syllabus
+
+Open **📚 My syllabus** in the sidebar and upload your syllabus. The app splits it into
+**Semester → Course → Unit → topics**, and you pick one unit to study:
+
+![Syllabus page](docs/syllabus.png)
+
+- **Upload formats:**
+  - PDF with selectable text, Word (.docx), .txt and pasted text are read **offline**.
+  - Photos and scanned PDFs are read by a **vision model**, so they need an OpenRouter or Anthropic key.
+  - A `.json` export from this app re-imports a saved syllabus, including its generated lessons and quizzes.
+- **Review before saving.** The offline parser handles common layouts (`SEMESTER III`,
+  `Course Code: CS301`, `UNIT II (8 Hours)`, `Unit-2: Title - a; b`, `Module 3:`, bullet lists) and
+  skips textbooks, course outcomes and hours. Whatever it finds is shown in an editable table, so
+  you can fix mistakes. **Re-read with AI** handles messy layouts.
+- **Two modes per unit**, both with **Sam**, a confused college classmate:
+  - **Teach Sam.** The AI invents a realistic misconception about a topic in the unit, with key
+    points, probing questions and evidence phrases. It's the same game as the built-in lessons:
+    Sam questions you, and the meter only rises when the judge confirms the misconception is fixed.
+    **This needs an AI model.**
+  - **Quiz me.** Sam asks you 3 to 8 exam-style questions from the unit:
+    - The judge grades each answer against its expected points, in the same `{resolved, confidence, missing_points}` format.
+    - A wrong answer gets one nudge toward the missing point, then the quiz moves on. Unclear answers get a clarifying question, and "skip" moves on.
+    - The **exam readiness** meter only rises for answers the judge confirms are correct.
+    - The quiz gap map lists your weak topics, what each answer covered and missed, and model answers.
+    - With no API key you get **basic offline questions**. They're built from templates and graded by keyword, so they check that you engage with each topic, not that you're right.
+- **Saving.** Syllabi and every generated lesson and quiz are saved to `data/syllabi/`
+  (`CK_SYLLABUS_DIR`). Replaying a saved lesson or quiz works offline and costs nothing.
+  On Streamlit Cloud that disk is temporary, so use **Export** to keep a copy.
+
+| Review what was found | Quiz chat | Quiz gap map |
+|---|---|---|
+| ![Review](docs/syllabus-review.png) | ![Quiz](docs/quiz.png) | ![Quiz gap map](docs/quiz-gap.png) |
+
+The sample syllabus in [`data/sample_syllabus.txt`](data/sample_syllabus.txt) is made up. It has
+2 semesters, 4 courses and 18 units, mixing the layouts above. Click **Try the sample syllabus**
+to see the whole flow.
+
 ## Design
 
 The UI is a two-pane web messenger in the style of WhatsApp Web, the most widely used messaging
@@ -170,14 +208,17 @@ pip install -r requirements-dev.txt
 pytest -q
 ```
 
-There are 100 tests, and none need network or API keys. They cover:
+There are 138 tests, and none need network or API keys. They cover:
 - bank validation and judge JSON parsing (code fences, prose, loose types, unknown ids, the repair retry)
 - the off-topic gate
 - the session engine: the meter only rises on confident confirmations, plus every fallback path
 - the request shapes and error mapping for both SDKs, using fake clients
 - the eval metrics
 - the chat UI builders, including HTML escaping of hostile text
-- end-to-end UI runs with Streamlit's `AppTest`: starting chats, switching between them, the ⋮ menu, judge spoilers, and a run against an unreachable API endpoint
+- syllabus parsing (text and real PDF fixtures, .docx, encodings), the vision route for scans and
+  photos, AI structuring, lesson and quiz generation and validation (including bad JSON), offline
+  quizzes, and the quiz engine (grading, nudges, skip, off-topic, failures)
+- end-to-end UI runs with Streamlit's `AppTest`: starting chats, switching between them, the ⋮ menu, judge spoilers, a run against an unreachable API endpoint, the syllabus page (sample → review → save → offline quiz), save/reload/delete, and the AI teach-from-syllabus path with a scripted fake model
 
 ## Deploy (Streamlit Community Cloud)
 
@@ -190,6 +231,11 @@ There are 100 tests, and none need network or API keys. They cover:
 app.py                    Streamlit app: chat list, conversation pane, gap-map card
 confused_kid/
   chat_ui.py              messenger HTML/CSS: bubbles, chips, header, chat rows, themes
+  syllabus.py             syllabus model, offline parser, editable-table rows, storage
+  ingest.py               PDF / Word / text reading; photos and scans via a vision model
+  generate.py             AI syllabus structuring, lesson and quiz generation, offline quiz
+  quiz.py                 quiz mode engine and quiz gap map
+  personas.py             Milo (built-in lessons) and Sam (syllabus lessons)
   bank.py                 load and validate the misconception bank
   engine.py               session state machine: meter, fallbacks, gap map
   judge.py                judge call and robust verdict parsing
@@ -200,6 +246,7 @@ confused_kid/
   mock.py                 offline student and keyword judge
   config.py               env settings and provider factory
 data/misconceptions.json  10 misconceptions, 3 subjects
+data/sample_syllabus.txt  a made-up university syllabus for trying the syllabus flow
 evals/                    30 labeled samples and the eval script
 tests/                    pytest suite
 ```

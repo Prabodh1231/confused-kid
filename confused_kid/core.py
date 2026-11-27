@@ -8,7 +8,9 @@ from typing import Literal
 
 from .bank import KeyPoint
 
-StudentMode = Literal["open", "probe", "clarify", "redirect", "check", "convinced"]
+StudentMode = Literal["open", "probe", "clarify", "redirect", "check", "convinced",
+                      # quiz mode
+                      "ask", "praise", "move_on", "skip_ack", "done"]
 
 
 @dataclass

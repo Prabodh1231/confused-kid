@@ -34,6 +34,10 @@ class ScriptedJudge:
             raise item
         return item
 
+    def evaluate_answer(self, quiz, q, transcript):
+        self.last_transcript = list(transcript)
+        return self.evaluate(q, transcript)
+
 
 class RecordingStudent:
     def __init__(self, error=None):
@@ -46,7 +50,39 @@ class RecordingStudent:
             raise self.error
         return f"student reply ({directive.mode})"
 
+    def quiz_reply(self, quiz, q, transcript, directive):
+        return self.reply(q, transcript, directive)
+
 
 def verdict(resolved, confidence=0.9, missing=()):
     return JudgeResult(resolved=resolved, confidence=confidence, missing_points=list(missing),
                        consistent=not (resolved and missing))
+
+
+@pytest.fixture(scope="session")
+def sample_text():
+    return (ROOT / "data" / "sample_syllabus.txt").read_text(encoding="utf-8")
+
+
+@pytest.fixture
+def sample_syllabus(sample_text):
+    from confused_kid.syllabus import parse_syllabus_text
+
+    return parse_syllabus_text(sample_text, title="Sample", source="sample")
+
+
+class FakeBackend:
+    """Records calls and returns queued replies (strings) or raises queued exceptions."""
+
+    provider = "fake"
+
+    def __init__(self, *replies):
+        self.replies = list(replies)
+        self.calls = []
+
+    def complete(self, *, role, system, messages, json_schema=None):
+        self.calls.append({"role": role, "system": system, "messages": messages, "schema": json_schema})
+        r = self.replies.pop(0)
+        if isinstance(r, Exception):
+            raise r
+        return r

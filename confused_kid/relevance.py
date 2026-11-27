@@ -59,12 +59,13 @@ def _stem(word: str) -> str:
 def _hits(tokens: list[str], m: Misconception) -> int:
     keywords = set(m.keywords)
     stems = {_stem(k) for k in keywords}
+    prefixes = {k[:5] for k in keywords if len(k) >= 5}     # "queue" ~ "queues", "accelerate" ~ "acceleration"
     count = 0
     for tok in tokens:
-        if tok in keywords or _stem(tok) in stems:
+        if tok in keywords or _stem(tok) in stems or (len(tok) >= 5 and tok[:5] in prefixes):
             count += 1
-        elif m.subject == "Math" and any(ch.isdigit() for ch in tok):
-            count += 1   # numbers are on-topic in a math lesson
+        elif (m.subject == "Math" or getattr(m, "source", "") == "syllabus") and any(ch.isdigit() for ch in tok):
+            count += 1   # numbers are on-topic in math and in technical course lessons
         elif tok in "½¼¾÷×":
             count += 1
     return count

@@ -12,15 +12,19 @@ Every backend exposes one method, :meth:`LLMBackend.complete`, and raises
 
 from __future__ import annotations
 
+import base64
 import os
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from typing import Literal
 
-Role = Literal["student", "judge"]
+# student / judge: the two per-turn calls. generator: builds lessons and quizzes from a syllabus.
+# vision: reads photos and scans of a syllabus.
+Role = Literal["student", "judge", "generator", "vision"]
 
 ANTHROPIC_DEFAULT_MODEL = "claude-opus-5-5"
 OPENROUTER_DEFAULT_MODEL = "meta-llama/llama-3.3-70b-instruct:free"
+OPENROUTER_DEFAULT_VISION_MODEL = "google/gemma-3-27b-it:free"
 OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
 
 # Models that accept the server-side refusal fallback parameter (see Anthropic docs).
@@ -65,17 +69,26 @@ class LLMError(Exception):
 class Message:
     role: Literal["user", "assistant"]
     content: str
+    images: tuple[tuple[bytes, str], ...] = ()     # (raw bytes, media type) shown before the text
+
+
+_LONG_ROLES = ("generator", "vision")   # bigger outputs, longer timeouts
 
 
 class LLMBackend(ABC):
     provider: str = "base"
 
-    def __init__(self, student_model: str, judge_model: str):
+    def __init__(self, student_model: str, judge_model: str, vision_model: str | None = None):
         self.student_model = student_model
         self.judge_model = judge_model
+        self.vision_model = vision_model or judge_model
 
     def model_for(self, role: Role) -> str:
-        return self.student_model if role == "student" else self.judge_model
+        if role == "student":
+            return self.student_model
+        if role == "vision":
+            return self.vision_model
+        return self.judge_model         # judge and generator
 
     @abstractmethod
     def complete(self, *, role: Role, system: str, messages: list[Message],
@@ -105,9 +118,10 @@ class AnthropicBackend(LLMBackend):
 
     def __init__(self, api_key: str | None = None, student_model: str = ANTHROPIC_DEFAULT_MODEL,
                  judge_model: str = ANTHROPIC_DEFAULT_MODEL, student_effort: str = "low",
-                 judge_effort: str = "medium", timeout: float = 60.0, client=None):
-        super().__init__(student_model, judge_model)
-        self.efforts = {"student": student_effort, "judge": judge_effort}
+                 judge_effort: str = "medium", timeout: float = 60.0, client=None,
+                 vision_model: str | None = None):
+        super().__init__(student_model, judge_model, vision_model)
+        self.efforts = {"student": student_effort, "judge": judge_effort, "generator": "medium", "vision": "low"}
         if client is None:
             import anthropic
 
@@ -126,17 +140,20 @@ class AnthropicBackend(LLMBackend):
             model=model,
             max_tokens=16000,
             system=system,
-            messages=[{"role": m.role, "content": m.content} for m in messages],
+            messages=[{"role": m.role, "content": self._content(m)} for m in messages],
             output_config=output_config,
         )
+        client = self.client
+        if role in _LONG_ROLES and hasattr(client, "with_options"):
+            client = client.with_options(timeout=180.0)
         try:
             if model in _SERVER_FALLBACK_MODELS:
                 # On a safety decline the API re-runs the request on a fallback model.
-                response = self.client.beta.messages.create(
+                response = client.beta.messages.create(
                     **kwargs, betas=["server-side-fallback-2026-07-01"], fallbacks="default",
                 )
             else:
-                response = self.client.messages.create(**kwargs)
+                response = client.messages.create(**kwargs)
         except anthropic.AuthenticationError as e:
             raise LLMError("auth", str(e)) from e
         except anthropic.PermissionDeniedError as e:
@@ -157,6 +174,17 @@ class AnthropicBackend(LLMBackend):
             raise LLMError("empty", f"No text in response (stop_reason={response.stop_reason}).")
         return text
 
+    @staticmethod
+    def _content(m: Message):
+        if not m.images:
+            return m.content
+        blocks: list[dict] = [
+            {"type": "image", "source": {"type": "base64", "media_type": mime,
+                                         "data": base64.standard_b64encode(data).decode("ascii")}}
+            for data, mime in m.images
+        ]
+        return blocks + [{"type": "text", "text": m.content}]
+
 
 class OpenRouterBackend(LLMBackend):
     """OpenRouter exposes an OpenAI-compatible Chat Completions API."""
@@ -165,8 +193,8 @@ class OpenRouterBackend(LLMBackend):
 
     def __init__(self, api_key: str, student_model: str = OPENROUTER_DEFAULT_MODEL,
                  judge_model: str = OPENROUTER_DEFAULT_MODEL, timeout: float = 60.0,
-                 json_mode: bool = True, client=None):
-        super().__init__(student_model, judge_model)
+                 json_mode: bool = True, client=None, vision_model: str = OPENROUTER_DEFAULT_VISION_MODEL):
+        super().__init__(student_model, judge_model, vision_model)
         self.json_mode = json_mode
         if client is None:
             import openai
@@ -185,21 +213,24 @@ class OpenRouterBackend(LLMBackend):
         kwargs: dict = dict(
             model=self.model_for(role),
             messages=[{"role": "system", "content": system}]
-            + [{"role": m.role, "content": m.content} for m in messages],
-            max_tokens=1200 if role == "judge" else 400,
-            temperature=0.0 if role == "judge" else 0.8,
+            + [{"role": m.role, "content": self._content(m)} for m in messages],
+            max_tokens={"judge": 1200, "student": 400}.get(role, 4000),
+            temperature=0.8 if role == "student" else (0.5 if role == "generator" else 0.0),
         )
+        client = self.client
+        if role in _LONG_ROLES and hasattr(client, "with_options"):
+            client = client.with_options(timeout=180.0)
         want_json = json_schema is not None and self.json_mode
         try:
             try:
-                response = self.client.chat.completions.create(
+                response = client.chat.completions.create(
                     **kwargs, **({"response_format": {"type": "json_object"}} if want_json else {}),
                 )
             except openai.BadRequestError:
                 if not want_json:
                     raise
                 # Some free models don't support JSON mode: retry with prompt-only JSON.
-                response = self.client.chat.completions.create(**kwargs)
+                response = client.chat.completions.create(**kwargs)
         except openai.AuthenticationError as e:
             raise LLMError("auth", str(e)) from e
         except openai.PermissionDeniedError as e:
@@ -228,3 +259,14 @@ class OpenRouterBackend(LLMBackend):
         if not text:
             raise LLMError("empty", "The model returned an empty message.")
         return text
+
+    @staticmethod
+    def _content(m: Message):
+        if not m.images:
+            return m.content
+        parts: list[dict] = [
+            {"type": "image_url", "image_url": {
+                "url": f"data:{mime};base64,{base64.standard_b64encode(data).decode('ascii')}"}}
+            for data, mime in m.images
+        ]
+        return parts + [{"type": "text", "text": m.content}]

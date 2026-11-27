@@ -1,0 +1,67 @@
+B.Tech Computer Science and Engineering
+Scheme and Syllabus (Sample)
+
+SEMESTER III
+
+Course Code: CS301          Course Title: Data Structures          L-T-P: 3-1-0          Credits: 4
+
+UNIT I (8 Hours)
+Introduction: Abstract data types, arrays and their representation, time and space complexity, asymptotic notations (Big-O, Omega, Theta).
+
+UNIT II (8 Hours)
+Stacks and Queues: Stack operations, infix to postfix conversion, evaluation of postfix expressions, recursion and the call stack, queues, circular queue, priority queue.
+
+UNIT III (9 Hours)
+Linked Lists: Singly linked list, doubly linked list, circular linked list, insertion and deletion, linked implementation of stacks and queues.
+
+UNIT IV (10 Hours)
+Trees: Binary trees, tree traversals (inorder, preorder, postorder), binary search trees, AVL trees, heaps and heap sort.
+
+UNIT V (9 Hours)
+Sorting and Hashing: Bubble sort, insertion sort, merge sort, quick sort, comparison of sorting algorithms, hash functions, collision resolution.
+
+Text Books:
+1. Data Structures Using C, Reema Thareja, Oxford University Press.
+2. Fundamentals of Data Structures, Horowitz and Sahni.
+
+CS302 Digital Logic Design (3-0-0)
+
+Unit-1: Number Systems - Binary, octal and hexadecimal numbers; conversions; signed numbers; 1's and 2's complement; BCD and Gray codes.
+Unit-2: Boolean Algebra - Boolean laws and theorems; De Morgan's theorems; SOP and POS forms; Karnaugh maps; don't-care conditions.
+Unit-3: Combinational Circuits - Half and full adders; subtractors; multiplexers; demultiplexers; encoders and decoders.
+Unit-4: Sequential Circuits - Latches and flip-flops (SR, JK, D, T); registers; asynchronous and synchronous counters.
+
+Course Outcomes:
+CO1: Convert between number systems.
+CO2: Design combinational and sequential circuits.
+
+SEMESTER IV
+
+Course Code: CS401
+Course Title: Operating Systems
+
+Module 1: Introduction
+Functions of an operating system, system calls, process concept, process states, process control block.
+
+Module 2: CPU Scheduling
+FCFS, SJF, priority scheduling, round robin, multilevel queue scheduling, scheduling criteria.
+
+Module 3: Process Synchronization and Deadlocks
+• Critical section problem
+• Semaphores and mutex locks
+• Classic problems: producer-consumer, dining philosophers
+• Deadlock conditions, prevention, avoidance (Banker's algorithm), detection
+
+Module 4: Memory Management
+Paging, segmentation, virtual memory, demand paging, page replacement algorithms (FIFO, LRU, Optimal), thrashing.
+
+Reference Books:
+1. Operating System Concepts, Silberschatz, Galvin and Gagne.
+
+Course Code: CS402     Course Title: Database Management Systems     Credits: 4
+
+UNIT I: Introduction to DBMS - Database vs file system, data models, three-schema architecture, data independence.
+UNIT II: ER Model and Relational Model - Entities, attributes, relationships, ER to relational mapping, keys (super, candidate, primary, foreign).
+UNIT III: SQL - DDL and DML commands, joins, nested queries, aggregate functions, views.
+UNIT IV: Normalization - Functional dependencies, 1NF, 2NF, 3NF, BCNF, decomposition.
+UNIT V: Transactions - ACID properties, concurrency control, two-phase locking, serializability, recovery.

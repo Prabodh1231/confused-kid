@@ -1,0 +1,322 @@
+"""Syllabus model (semester -> course -> unit -> topics), an offline text parser, and storage.
+
+The rule-based parser handles the usual university layouts ("SEMESTER III", "Course Code: CS301",
+"UNIT II (8 Hours)", "Module 3:", "Unit-1: Title - topic, topic"). Real syllabi vary a lot, so
+the app always shows the result in an editable table, and can re-read the text with an AI model.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from dataclasses import asdict, dataclass, field
+from pathlib import Path
+
+DEFAULT_STORE = Path(__file__).resolve().parent.parent / "data" / "syllabi"
+
+
+@dataclass
+class Unit:
+    label: str                 # "Unit II"
+    title: str                 # "Stacks and Queues"
+    topics: list[str] = field(default_factory=list)
+
+    @property
+    def name(self) -> str:
+        return f"{self.label}: {self.title}" if self.title else self.label
+
+
+@dataclass
+class Course:
+    name: str
+    code: str = ""
+    units: list[Unit] = field(default_factory=list)
+
+    @property
+    def display(self) -> str:
+        return f"{self.code} {self.name}".strip()
+
+
+@dataclass
+class Semester:
+    label: str                 # "Semester III"
+    courses: list[Course] = field(default_factory=list)
+
+
+@dataclass
+class Syllabus:
+    title: str
+    semesters: list[Semester] = field(default_factory=list)
+    source: str = ""           # file name or "pasted text"
+    id: str = ""
+    lessons: list[dict] = field(default_factory=list)   # AI-generated misconceptions (cached)
+    quizzes: list[dict] = field(default_factory=list)   # generated quizzes (cached)
+
+    def __post_init__(self):
+        if not self.id:
+            self.id = slugify(self.title) or "syllabus"
+
+    # ---------------------------------------------------------------- navigation
+    def semester(self, label: str) -> Semester:
+        return next(s for s in self.semesters if s.label == label)
+
+    def course(self, semester: str, course: str) -> Course:
+        return next(c for c in self.semester(semester).courses if c.display == course)
+
+    def unit(self, semester: str, course: str, unit: str) -> Unit:
+        return next(u for u in self.course(semester, course).units if u.name == unit)
+
+    @property
+    def counts(self) -> tuple[int, int, int, int]:
+        courses = [c for s in self.semesters for c in s.courses]
+        units = [u for c in courses for u in c.units]
+        return len(self.semesters), len(courses), len(units), sum(len(u.topics) for u in units)
+
+    # ---------------------------------------------------------------- (de)serialization
+    def to_dict(self) -> dict:
+        return asdict(self)
+
+    @classmethod
+    def from_dict(cls, d: dict) -> "Syllabus":
+        sems = []
+        for s in d.get("semesters", []):
+            courses = []
+            for c in s.get("courses", []):
+                units = [Unit(label=str(u.get("label", "")).strip() or f"Unit {i + 1}",
+                              title=str(u.get("title", "")).strip(),
+                              topics=[str(t).strip() for t in u.get("topics", []) if str(t).strip()])
+                         for i, u in enumerate(c.get("units", []))]
+                courses.append(Course(name=str(c.get("name", "")).strip() or "Course",
+                                      code=str(c.get("code", "") or "").strip(), units=units))
+            sems.append(Semester(label=str(s.get("label", "")).strip() or "Semester", courses=courses))
+        return cls(title=str(d.get("title", "")).strip() or "My syllabus", semesters=sems,
+                   source=d.get("source", ""), id=d.get("id", ""),
+                   lessons=list(d.get("lessons", [])), quizzes=list(d.get("quizzes", [])))
+
+    # ---------------------------------------------------------------- editable table
+    def to_rows(self) -> list[dict]:
+        rows = []
+        for s in self.semesters:
+            for c in s.courses:
+                for u in c.units:
+                    rows.append({"Semester": s.label, "Course code": c.code, "Course": c.name,
+                                 "Unit": u.label, "Unit title": u.title, "Topics": "; ".join(u.topics)})
+        return rows
+
+    @classmethod
+    def from_rows(cls, rows: list[dict], title: str, source: str = "", keep: "Syllabus | None" = None) -> "Syllabus":
+        sems: dict[str, dict[tuple[str, str], list[Unit]]] = {}
+        for r in rows:
+            sem = str(r.get("Semester") or "").strip() or "Semester"
+            course = str(r.get("Course") or "").strip()
+            unit = str(r.get("Unit") or "").strip()
+            if not course and not unit:
+                continue                      # blank row from the editor
+            key = (str(r.get("Course code") or "").strip(), course or "Course")
+            topics = [t.strip() for t in re.split(r"[;\n]", str(r.get("Topics") or "")) if t.strip()]
+            sems.setdefault(sem, {}).setdefault(key, []).append(
+                Unit(label=unit or "Unit", title=str(r.get("Unit title") or "").strip(), topics=topics))
+        semesters = [Semester(label=s, courses=[Course(name=n, code=c, units=us) for (c, n), us in cs.items()])
+                     for s, cs in sems.items()]
+        syl = cls(title=title, semesters=semesters, source=source)
+        if keep is not None:
+            syl.id, syl.lessons, syl.quizzes = keep.id, keep.lessons, keep.quizzes
+        return syl
+
+
+def slugify(text: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")[:60]
+
+
+# ==================================================================== offline parser
+_ROMAN = {"i": 1, "ii": 2, "iii": 3, "iv": 4, "v": 5, "vi": 6, "vii": 7, "viii": 8, "ix": 9, "x": 10,
+          "xi": 11, "xii": 12}
+_ORDINAL = {"first": 1, "second": 2, "third": 3, "fourth": 4, "fifth": 5, "sixth": 6, "seventh": 7,
+            "eighth": 8, "ninth": 9, "tenth": 10}
+_NUM = r"(?:[ivxlc]{1,5}|\d{1,2}|first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth)"
+
+_SEM_RE = re.compile(rf"^\W*(?:semester|sem)\.?\s*[-–:]?\s*(?P<n>{_NUM})\b(?P<rest>.*)$", re.I)
+_SEM_RE2 = re.compile(rf"^\W*(?P<n>{_NUM})(?:st|nd|rd|th)?\s+semester\b(?P<rest>.*)$", re.I)
+_UNIT_RE = re.compile(rf"^\W*(?P<kind>unit|module|chapter|block)\s*[-–:.]?\s*(?P<n>{_NUM})\b\W*?(?P<rest>.*)$", re.I)
+_CODE = r"[A-Z]{2,6}[-\s]?\d{3,4}[A-Z]?"
+_COURSE_KV = re.compile(r"(?:course|subject|paper)\s*(?:title|name)\s*[:\-–]\s*(?P<name>[^|\t]+?)(?:\s{2,}|\t|\||$|L\s*-\s*T\s*-\s*P|credits)", re.I)
+_CODE_KV = re.compile(rf"(?:course|subject|paper)\s*code\s*[:\-–]\s*(?P<code>{_CODE})", re.I)
+_CODE_LINE = re.compile(rf"^\W*(?P<code>{_CODE})\s*[:\-–|.]?\s*(?P<name>[A-Za-z][A-Za-z0-9&,()/' .+-]{{2,80}}?)\s*(?:\(|\||L\s*-\s*T|credits|$)", re.I)
+_STOP_RE = re.compile(r"^\W*(text\s*books?|reference\s*books?|references|suggested\s*readings?|course\s*outcomes?|"
+                      r"learning\s*outcomes?|list\s*of\s*(experiments|practicals)|practicals?|lab(oratory)?\s*(work|experiments)?|"
+                      r"evaluation|assessment|total\s*(hours|lectures)|web\s*resources|e-?resources|mode\s*of\s*evaluation)\b", re.I)
+_HOURS_RE = re.compile(r"\(?\b\d{1,2}\s*(?:hours?|hrs?\.?|lectures?|periods?|l)\b\)?|\[\s*\d{1,2}\s*(?:hours?|hrs?)?\s*\]", re.I)
+_NOISE_RE = re.compile(r"^(l\s*-\s*t\s*-\s*p|credits?|contact hours|max(imum)? marks|cie|see|exam duration)\b", re.I)
+
+
+def _num(token: str) -> int | None:
+    t = token.lower()
+    if t.isdigit():
+        return int(t)
+    return _ROMAN.get(t) or _ORDINAL.get(t)
+
+
+def _roman(n: int) -> str:
+    vals = [(10, "X"), (9, "IX"), (5, "V"), (4, "IV"), (1, "I")]
+    out = ""
+    for v, r in vals:
+        while n >= v:
+            out, n = out + r, n - v
+    return out
+
+
+def _split_topics(text: str) -> list[str]:
+    text = _HOURS_RE.sub(" ", text)
+    parts = re.split(r"[;••●▪]|,(?![^()]*\))|\s[-–]\s|\.\s+(?=[A-Z])|\n", text)
+    topics = []
+    for p in parts:
+        p = re.sub(r"^\W*(\d+[.)]\s*)?", "", p).strip(" .:-–\t")
+        p = re.sub(r"\s+", " ", p)
+        if 2 <= len(p) <= 120 and re.search(r"[A-Za-z]", p) and not _NOISE_RE.match(p):
+            topics.append(p)
+    seen, out = set(), []
+    for t in topics:
+        if t.lower() not in seen:
+            seen.add(t.lower())
+            out.append(t)
+    return out
+
+
+def parse_syllabus_text(text: str, title: str = "", source: str = "") -> Syllabus:
+    """Best-effort structure from plain syllabus text. Never raises; may return no units."""
+    lines = [ln.rstrip() for ln in text.replace("\r", "\n").split("\n")]
+    semesters: list[Semester] = []
+    sem: Semester | None = None
+    course: Course | None = None
+    unit: Unit | None = None
+    unit_text: list[str] = []
+    stopped = False
+    doc_title = title
+
+    def flush_unit():
+        nonlocal unit, unit_text
+        if unit is not None:
+            body = " \n".join(unit_text)
+            if not unit.title:
+                # "Introduction: ADTs, arrays" -> title "Introduction", topics after the colon
+                m = re.match(r"^\s*([^:]{3,60}):\s*(.+)$", body, re.S)
+                if m:
+                    unit.title, body = m.group(1).strip(), m.group(2)
+            unit.topics = _split_topics(body)
+            if not unit.title and unit.topics:
+                unit.title = unit.topics[0][:60]
+            ensure_course().units.append(unit)
+        unit, unit_text = None, []
+
+    def ensure_sem() -> Semester:
+        nonlocal sem
+        if sem is None:
+            sem = Semester(label="Semester")
+            semesters.append(sem)
+        return sem
+
+    def ensure_course() -> Course:
+        nonlocal course
+        if course is None:
+            course = Course(name=doc_title or "My course")
+            ensure_sem().courses.append(course)
+        return course
+
+    def start_course(name: str, code: str = ""):
+        nonlocal course
+        flush_unit()
+        name = re.sub(r"\s+", " ", name).strip(" :-–|")
+        if course is not None and not course.units and (not course.code or not code or course.code == code):
+            course.name, course.code = name or course.name, code or course.code   # same course, more detail
+        else:
+            course = Course(name=name or "Course", code=code)
+            ensure_sem().courses.append(course)
+
+    for raw in lines:
+        line = raw.strip()
+        if not line:
+            continue
+        if not doc_title and len(line) < 120:
+            doc_title = line.strip(" :-–")
+        m = _SEM_RE.match(line) or _SEM_RE2.match(line)
+        if m and len(line) < 80 and _num(m.group("n")):
+            flush_unit()
+            n = _num(m.group("n"))
+            sem = Semester(label=f"Semester {_roman(n)}")
+            semesters.append(sem)
+            course, stopped = None, False
+            continue
+        code_kv, name_kv = _CODE_KV.search(line), _COURSE_KV.search(line)
+        if code_kv or name_kv:
+            start_course(name_kv.group("name") if name_kv else (course.name if course and not course.units else ""),
+                         code_kv.group("code").replace(" ", "") if code_kv else "")
+            stopped = False
+            continue
+        m = _UNIT_RE.match(line)
+        if m and _num(m.group("n")):
+            flush_unit()
+            stopped = False
+            rest = _HOURS_RE.sub(" ", m.group("rest")).strip(" :-–.)\t")
+            n = _num(m.group("n"))
+            unit = Unit(label=f"{m.group('kind').capitalize()} {_roman(n)}", title="")
+            tm = re.match(r"^([^:–]{3,70}?)\s*[:–]\s*(.+)$", rest) or re.match(r"^([^-]{3,70}?)\s+-\s+(.+)$", rest)
+            if tm:
+                unit.title, rest = tm.group(1).strip(), tm.group(2)
+                unit_text = [rest]
+            elif rest and len(rest) <= 70 and "," not in rest:
+                unit.title = rest
+            elif rest:
+                unit_text = [rest]
+            continue
+        if _STOP_RE.match(line):
+            flush_unit()
+            stopped = True
+            continue
+        cm = _CODE_LINE.match(line)
+        if cm and unit is None and len(line) < 110:
+            start_course(cm.group("name"), cm.group("code").replace(" ", ""))
+            stopped = False
+            continue
+        if unit is not None and not stopped:
+            unit_text.append(line)
+    flush_unit()
+
+    # Drop empty containers.
+    for s in semesters:
+        s.courses = [c for c in s.courses if c.units]
+    semesters = [s for s in semesters if s.courses]
+    return Syllabus(title=title or doc_title or "My syllabus", semesters=semesters, source=source)
+
+
+# ==================================================================== storage
+class SyllabusStore:
+    """Saves syllabi (and their generated lessons) as JSON files on disk."""
+
+    def __init__(self, root: Path = DEFAULT_STORE):
+        self.root = Path(root)
+
+    def _path(self, syl_id: str) -> Path:
+        return self.root / f"{slugify(syl_id) or 'syllabus'}.json"
+
+    def save(self, syl: Syllabus) -> None:
+        try:
+            self.root.mkdir(parents=True, exist_ok=True)
+            self._path(syl.id).write_text(json.dumps(syl.to_dict(), indent=2, ensure_ascii=False), encoding="utf-8")
+        except OSError:
+            pass          # read-only hosting: the copy in session state still works; export is available
+
+    def load_all(self) -> list[Syllabus]:
+        out = []
+        if self.root.is_dir():
+            for p in sorted(self.root.glob("*.json")):
+                try:
+                    out.append(Syllabus.from_dict(json.loads(p.read_text(encoding="utf-8"))))
+                except (OSError, ValueError, TypeError, AttributeError):
+                    continue
+        return out
+
+    def delete(self, syl_id: str) -> None:
+        try:
+            self._path(syl_id).unlink(missing_ok=True)
+        except OSError:
+            pass

@@ -41,6 +41,9 @@ class Misconception:
     check_question: str
     convinced_line: str
     keywords: tuple[str, ...]
+    persona: str = "kid"            # "kid" (built-in bank) or "classmate" (syllabus lessons)
+    source: str = "bank"            # "bank" or "syllabus"
+    context: str = ""               # e.g. "Semester III · CS301 Data Structures · Unit II"
 
     @property
     def key_point_ids(self) -> list[str]:
@@ -86,6 +89,11 @@ class Bank:
         return rng.choice(fresh or pool)
 
 
+def parse_misconception(raw: dict) -> Misconception:
+    """Validate one misconception dict (bank entry or AI-generated lesson)."""
+    return _parse_misconception(raw)
+
+
 def _parse_misconception(raw: dict) -> Misconception:
     missing = [f for f in _REQUIRED_FIELDS if f not in raw]
     if missing:
@@ -110,7 +118,18 @@ def _parse_misconception(raw: dict) -> Misconception:
         key_points=tuple(kps), opening_line=raw["opening_line"],
         check_question=raw["check_question"], convinced_line=raw["convinced_line"],
         keywords=tuple(k.lower() for k in raw["keywords"]),
+        persona=raw.get("persona", "kid"), source=raw.get("source", "bank"), context=raw.get("context", ""),
     )
+
+
+def misconception_to_dict(m: Misconception) -> dict:
+    d = {k: getattr(m, k) for k in (
+        "id", "subject", "concept", "teach_prompt", "misconception", "belief_detail", "correct_idea",
+        "opening_line", "check_question", "convinced_line", "persona", "source", "context")}
+    d["keywords"] = list(m.keywords)
+    d["key_points"] = [{"id": kp.id, "text": kp.text, "probe": kp.probe, "mock_keywords": list(kp.mock_keywords)}
+                       for kp in m.key_points]
+    return d
 
 
 def load_bank(path: str | Path = DEFAULT_BANK_PATH) -> Bank:

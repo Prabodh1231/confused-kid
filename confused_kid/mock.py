@@ -13,7 +13,8 @@ import time
 
 from .bank import Misconception
 from .core import Directive, JudgeResult, Turn
-from .student import fallback_reply
+from .personas import persona_for
+from .student import fallback_quiz_reply, fallback_reply
 
 _HEDGES = ("i think", "maybe", "not sure", "probably", "kind of", "sort of", "i guess", "idk",
            "i don't know", "perhaps")
@@ -32,6 +33,11 @@ class MockStudent:
         if self.delay > 0:
             time.sleep(self.delay)
         return fallback_reply(m, transcript, directive, self.name)
+
+    def quiz_reply(self, quiz, q, transcript: list[Turn], directive: Directive) -> str:
+        if self.delay > 0:
+            time.sleep(self.delay)
+        return fallback_quiz_reply(quiz, q, transcript, directive, persona_for(quiz.persona).name)
 
 
 class MockJudge:
@@ -54,6 +60,23 @@ class MockJudge:
         confidence = 0.9 if resolved else 0.8
         if len(last.split()) < 6:
             confidence = 0.45            # too short to judge: triggers a clarifying question
+        if any(h in last for h in _HEDGES):
+            confidence -= 0.25
+        return JudgeResult(resolved, round(max(confidence, 0.05), 2), missing)
+
+    def evaluate_answer(self, quiz, q, transcript: list[Turn]) -> JudgeResult:
+        """Keyword baseline for quiz answers: a point is covered when one of its evidence phrases appears."""
+        answers = [t for t in transcript if t.role == "teacher"]
+        if not answers:
+            return JudgeResult(False, 0.9, q.point_ids)
+        all_text = _norm(" ".join(t.text for t in answers))
+        last = _norm(answers[-1].text)
+        covered = {p.id for p in q.points if any(k in all_text for k in p.mock_keywords)}
+        missing = [p.id for p in q.points if p.id not in covered]
+        resolved = not missing and len(all_text.split()) >= 6
+        confidence = 0.85
+        if len(last.split()) < 4:
+            confidence = 0.45
         if any(h in last for h in _HEDGES):
             confidence -= 0.25
         return JudgeResult(resolved, round(max(confidence, 0.05), 2), missing)
