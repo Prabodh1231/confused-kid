@@ -1,0 +1,330 @@
+{
+  "version": 1,
+  "student_name": "Milo",
+  "misconceptions": [
+    {
+      "id": "phys_heavier_falls_faster",
+      "subject": "Physics",
+      "concept": "How objects fall",
+      "teach_prompt": "Teach Milo how objects fall when you drop them.",
+      "misconception": "Heavier objects fall faster than lighter ones.",
+      "belief_detail": "Milo thinks gravity pulls harder on heavy things, so heavy things must speed up more and hit the ground first. His evidence: a rock beats a leaf, and a bowling ball 'obviously' beats a marble.",
+      "correct_idea": "Without air resistance, every object falls with the same acceleration (about 9.8 m/s² on Earth), whatever its mass. Gravity does pull harder on heavier objects, but they also need proportionally more force to speed up, so the two effects cancel. Real-life differences such as a feather versus a hammer come from air resistance, not weight.",
+      "key_points": [
+        {
+          "id": "same_acceleration",
+          "text": "All objects fall with the same acceleration regardless of mass (when air resistance is negligible).",
+          "probe": "But if I drop a bowling ball and a marble off my treehouse at the same time, the bowling ball wins, right? It's way heavier!",
+          "mock_keywords": ["same rate", "same speed", "same time", "same acceleration", "at the same", "regardless of mass", "regardless of weight", "doesn't depend on mass", "does not depend on mass", "doesn't depend on weight", "independent of mass", "9.8", "land together", "hit the ground together", "galileo"]
+        },
+        {
+          "id": "force_vs_inertia",
+          "text": "Gravity pulls harder on heavier objects, but they need more force to accelerate (more inertia), so the effects cancel out.",
+          "probe": "Okay, but gravity pulls harder on heavy stuff, doesn't it? If the pull is bigger, how can it not go faster?",
+          "mock_keywords": ["inertia", "harder to speed up", "harder to get moving", "more force to accelerate", "needs more force", "f = ma", "f=ma", "cancel", "more mass to move", "harder to move", "resists"]
+        },
+        {
+          "id": "air_resistance",
+          "text": "Differences seen in everyday life (feather vs. rock) are caused by air resistance, not by weight.",
+          "probe": "Then why does a feather float down so slowly while a rock just drops? That has to be because the feather is light!",
+          "mock_keywords": ["air resistance", "drag", "air pushes", "vacuum", "on the moon", "air slows", "pushes against the air", "no air"]
+        }
+      ],
+      "opening_line": "Ooh, falling stuff! I do drop races off my treehouse all the time, so I'm basically an expert. What do you want to tell me?",
+      "check_question": "Wait, so on the Moon a hammer and a feather land together... but here on Earth the heavy thing still always wins because it's heavier, right?",
+      "convinced_line": "Ohhh! So weight isn't the reason at all. Gravity pulls harder on the heavy one, but the heavy one is harder to speed up, so they keep pace. It's the air that slows the feather! My treehouse races were testing air, not weight!",
+      "keywords": ["fall", "falls", "falling", "drop", "dropped", "gravity", "gravitational", "heavy", "heavier", "light", "lighter", "mass", "weight", "accelerate", "acceleration", "speed", "faster", "slower", "air", "resistance", "drag", "feather", "rock", "ball", "marble", "hammer", "moon", "vacuum", "inertia", "force", "pull", "galileo", "ground", "newton"]
+    },
+    {
+      "id": "phys_force_keeps_moving",
+      "subject": "Physics",
+      "concept": "Forces and motion",
+      "teach_prompt": "Teach Milo what forces do to moving objects.",
+      "misconception": "A moving object needs a constant force to keep moving; when the force stops, the object naturally stops.",
+      "belief_detail": "Milo believes motion is something you have to keep 'feeding'. A ball rolls because it still has some push left inside it, and it stops when the push runs out. Things stopping is just what things naturally do.",
+      "correct_idea": "An object in motion keeps moving at the same speed in a straight line unless a net force acts on it (Newton's first law, inertia). Everyday objects stop because forces like friction and air resistance act against them. A force is needed to change motion (speed up, slow down or turn), not to keep motion going.",
+      "key_points": [
+        {
+          "id": "inertia",
+          "text": "Objects keep moving at constant velocity unless a net force acts on them (Newton's first law / inertia).",
+          "probe": "But when I stop pedaling my bike, it slows down and stops. Doesn't that prove you need to keep pushing to keep moving?",
+          "mock_keywords": ["inertia", "first law", "keep moving", "keeps moving", "keep going", "keeps going", "forever", "constant velocity", "constant speed", "unless a force", "unless something", "until a force"]
+        },
+        {
+          "id": "friction_is_a_force",
+          "text": "Things stop because of opposing forces such as friction and air resistance, not because a push 'runs out'.",
+          "probe": "So why does my soccer ball always stop rolling eventually? Nobody is grabbing it. The push just runs out!",
+          "mock_keywords": ["friction", "air resistance", "drag", "rubbing", "slows it down", "opposing force", "force against", "ice", "space", "frictionless"]
+        },
+        {
+          "id": "force_changes_motion",
+          "text": "A force changes motion (speeds up, slows down or turns an object); it isn't needed just to maintain motion.",
+          "probe": "If you don't need a force to move, then what are forces even for?",
+          "mock_keywords": ["change motion", "changes motion", "change its motion", "change speed", "changes speed", "change direction", "speed up or slow down", "accelerat", "f = ma", "f=ma", "start or stop", "to change"]
+        }
+      ],
+      "opening_line": "Forces! I know you have to push stuff to make it go. Like my skateboard. What else is there to know?",
+      "check_question": "Okay so in space a ball would keep going... but on Earth you DO need to keep pushing a box across the floor just to keep it moving, so on Earth motion needs a force, right?",
+      "convinced_line": "Whoa. So the push doesn't run out. Friction is secretly fighting the ball the whole time! If nothing fought it, it would just keep going. Forces are for changing motion, not keeping it.",
+      "keywords": ["force", "forces", "push", "pushing", "pull", "move", "moving", "motion", "stop", "stops", "friction", "inertia", "newton", "law", "speed", "velocity", "accelerate", "acceleration", "slow", "roll", "rolling", "ball", "bike", "space", "ice", "air", "resistance", "keep", "constant", "drag", "skateboard", "box"]
+    },
+    {
+      "id": "phys_seasons_distance",
+      "subject": "Physics",
+      "concept": "Why we have seasons",
+      "teach_prompt": "Teach Milo why Earth has seasons.",
+      "misconception": "Summer happens because Earth is closer to the Sun, and winter because it is farther away.",
+      "belief_detail": "Milo reasons that being closer to a campfire makes you warmer, so summer must be when Earth's orbit brings it closest to the Sun.",
+      "correct_idea": "Seasons are caused by the tilt of Earth's axis (about 23.5°). When a hemisphere is tilted toward the Sun, sunlight hits it more directly (concentrated on a smaller area) and days are longer, so it's summer. The other hemisphere has winter at the same time. Earth is actually closest to the Sun in early January, during the Northern Hemisphere's winter.",
+      "key_points": [
+        {
+          "id": "axial_tilt",
+          "text": "Earth's axis is tilted (about 23.5°), and the tilt is what causes seasons.",
+          "probe": "But Earth's orbit is an oval, right? So when we're on the close part of the oval it's summer. That makes total sense to me.",
+          "mock_keywords": ["tilt", "tilted", "axis", "23.5", "23.4", "leans", "leaning"]
+        },
+        {
+          "id": "sunlight_angle",
+          "text": "The tilt changes the angle of sunlight and the length of days; direct, concentrated sunlight and longer days mean summer.",
+          "probe": "How can a tilt make it hotter though? We're not any closer to the Sun just because we're leaning.",
+          "mock_keywords": ["angle", "direct", "directly", "concentrated", "spread out", "longer days", "day length", "daylight", "more hours", "high in the sky", "slant", "flashlight"]
+        },
+        {
+          "id": "hemispheres_opposite",
+          "text": "The hemispheres have opposite seasons at the same time, and Earth is actually closest to the Sun in January, which rules out distance.",
+          "probe": "My cousin in Australia says it's hot at Christmas there. That's weird. Is she just lying?",
+          "mock_keywords": ["opposite", "australia", "southern hemisphere", "northern hemisphere", "january", "perihelion", "same distance", "both hemispheres", "other half", "other hemisphere"]
+        }
+      ],
+      "opening_line": "I love summer! I'm pretty sure I already get why it happens, it's kind of obvious when you think about it. Go ahead!",
+      "check_question": "Okay, tilt matters. But being closer to the Sun in summer probably helps a lot too, right? Like, both?",
+      "convinced_line": "Ohhh! It's the tilt, not the distance! When our half leans toward the Sun the light hits us straight on and the days are longer. That's why my cousin in Australia has summer at Christmas. And we're actually closest in January? Wild!",
+      "keywords": ["season", "seasons", "summer", "winter", "spring", "autumn", "fall", "sun", "sunlight", "earth", "orbit", "tilt", "tilted", "axis", "closer", "distance", "far", "farther", "hemisphere", "angle", "direct", "day", "days", "daylight", "hot", "cold", "warm", "temperature", "australia", "january", "equator", "pole"]
+    },
+    {
+      "id": "phys_current_used_up",
+      "subject": "Physics",
+      "concept": "Electric circuits",
+      "teach_prompt": "Teach Milo how a simple battery-and-bulb circuit works.",
+      "misconception": "Electric current gets used up as it flows through a bulb, so less current comes back to the battery than leaves it.",
+      "belief_detail": "Milo imagines electricity as 'juice' that flows out of the battery and gets eaten by the bulb to make light, so the wire after the bulb carries less of it.",
+      "correct_idea": "In a simple series circuit the current is the same everywhere: charge is not used up, it flows all the way around. What the bulb 'uses' is energy. The battery gives energy to the charges, and the bulb transfers that energy into light and heat. The charges were already in the wires; the battery pushes them (voltage).",
+      "key_points": [
+        {
+          "id": "current_conserved",
+          "text": "The current is the same all the way around a series circuit; charge is not used up or lost.",
+          "probe": "But the bulb uses up the electricity to make light, so there must be less electricity coming out the other side, right?",
+          "mock_keywords": ["same current", "same amount", "current is the same", "not used up", "isn't used up", "doesn't get used up", "conserved", "all the way around", "same everywhere", "same on both sides", "nothing is lost", "charge is not", "same number of electrons"]
+        },
+        {
+          "id": "energy_is_transferred",
+          "text": "What the bulb 'uses' is energy, transferred from the moving charges into light and heat.",
+          "probe": "If the electricity isn't used up, then what's the bulb eating to make light? It has to be eating something!",
+          "mock_keywords": ["energy", "transfer", "transferred", "light and heat", "converted", "turns into light"]
+        },
+        {
+          "id": "battery_pushes_charges",
+          "text": "The battery pushes charges that are already in the wire (provides voltage/energy); it doesn't fill the wire with new electricity.",
+          "probe": "So when the battery dies, it's because it ran out of electrons, right? Like an empty juice box?",
+          "mock_keywords": ["push", "pushes", "pump", "voltage", "already in the wire", "already in the wires", "electrons are already", "charges are already", "chemical energy", "potential difference"]
+        }
+      ],
+      "opening_line": "I built a circuit with a lemon once! Well, my teacher did. I'm ready. Electricity is like juice, right?",
+      "check_question": "Okay so the same amount of current comes back... but it comes back 'empty', like a tiny bit of it still got eaten by the bulb, right?",
+      "convinced_line": "Oh! So the electrons don't get eaten, they go all the way around like a bike chain. The bulb takes the energy, not the electricity itself. The battery is like a pump!",
+      "keywords": ["circuit", "current", "electricity", "electric", "electron", "electrons", "charge", "charges", "battery", "bulb", "wire", "wires", "voltage", "energy", "flow", "flows", "light", "heat", "used", "amp", "amps", "series", "conductor", "power", "loop", "pump", "chain"]
+    },
+    {
+      "id": "bio_plant_mass_soil",
+      "subject": "Biology",
+      "concept": "How plants grow",
+      "teach_prompt": "Teach Milo where a plant's mass comes from as it grows.",
+      "misconception": "Plants get their mass (their 'food') mostly from the soil.",
+      "belief_detail": "Milo thinks a tree is made of dirt that it slurps up through its roots, which is why you plant seeds in soil and add fertilizer ('plant food').",
+      "correct_idea": "Most of a plant's mass comes from carbon dioxide taken in from the air. Through photosynthesis the plant uses light energy to combine CO₂ and water into sugars, which it builds into its body (cellulose, wood). Soil supplies water and small amounts of minerals; the soil's mass barely changes as a plant grows (van Helmont's willow experiment).",
+      "key_points": [
+        {
+          "id": "co2_from_air",
+          "text": "Most of a plant's mass comes from carbon dioxide absorbed from the air.",
+          "probe": "But a tree is huge and the air is like... nothing. It has to come from the dirt. Where else could it come from?",
+          "mock_keywords": ["carbon dioxide", "co2", "co₂", "from the air", "out of the air", "carbon from", "carbon atoms", "the air"]
+        },
+        {
+          "id": "photosynthesis",
+          "text": "Through photosynthesis, plants use light energy to turn CO₂ and water into sugar (glucose), which builds their body.",
+          "probe": "So how does a plant turn air into wood? That sounds like magic.",
+          "mock_keywords": ["photosynthesis", "glucose", "sugar", "sugars", "sunlight", "light energy", "chlorophyll", "cellulose", "starch"]
+        },
+        {
+          "id": "soil_minor_role",
+          "text": "Soil provides water and small amounts of minerals, not the bulk of the mass; the soil's weight barely changes as a plant grows.",
+          "probe": "Then why do we even need soil? And why do people buy 'plant food' at the store?",
+          "mock_keywords": ["minerals", "nutrients", "nitrogen", "small amount", "tiny amount", "barely changes", "van helmont", "willow", "only water", "soil weight", "hydroponic", "fertilizer is", "vitamins"]
+        }
+      ],
+      "opening_line": "My grandma has a giant oak tree! It started as a tiny acorn. Okay, teach me stuff about plants!",
+      "check_question": "So the wood is mostly made from air... but the dirt is still like half of it, right? Maybe a little less than half?",
+      "convinced_line": "No way! A giant oak tree is mostly made out of AIR?! The leaves grab carbon dioxide and use sunlight to turn it into sugar, and that sugar builds the wood. The dirt just gives water and vitamins. My mind is blown!",
+      "keywords": ["plant", "plants", "tree", "trees", "soil", "dirt", "mass", "grow", "grows", "growing", "air", "carbon", "dioxide", "co2", "photosynthesis", "sugar", "glucose", "light", "sunlight", "sun", "water", "roots", "leaves", "leaf", "minerals", "nutrients", "food", "fertilizer", "wood", "seed", "acorn", "oxygen", "chlorophyll"]
+    },
+    {
+      "id": "bio_antibiotics_viruses",
+      "subject": "Biology",
+      "concept": "Germs and medicine",
+      "teach_prompt": "Teach Milo when antibiotics work and when they don't.",
+      "misconception": "Antibiotics kill all germs, including the viruses that cause colds and flu.",
+      "belief_detail": "Milo thinks 'germs' are all the same kind of thing and antibiotics are germ-killers, so you should take them whenever you're sick, like with a cold.",
+      "correct_idea": "Antibiotics work by attacking parts of bacteria, such as their cell walls or their machinery for making proteins. Viruses are not cells and don't have those parts. They hijack our own cells to copy themselves, so antibiotics can't harm them. Colds and flu are caused by viruses, so antibiotics don't help; the immune system, rest, vaccines or specific antiviral drugs do.",
+      "key_points": [
+        {
+          "id": "targets_bacteria",
+          "text": "Antibiotics target structures or processes specific to bacteria (e.g. cell walls, bacterial ribosomes).",
+          "probe": "But a germ is a germ, right? If a medicine kills germs, it should kill all of them.",
+          "mock_keywords": ["bacteria", "bacterial", "cell wall", "cell walls", "ribosome", "only work on", "only kill", "only works on"]
+        },
+        {
+          "id": "viruses_are_different",
+          "text": "Viruses aren't cells and replicate inside our cells, so antibiotics can't affect them; colds and flu are viral.",
+          "probe": "So when I had a cold last winter, should I have asked for antibiotics? My friend got some and felt better!",
+          "mock_keywords": ["virus", "viruses", "viral", "not alive", "aren't cells", "not cells", "inside our cells", "inside your cells", "hijack", "antiviral", "vaccine", "immune system", "cold is caused", "flu is caused"]
+        }
+      ],
+      "opening_line": "I had the flu last month and it was the WORST. I hate germs. Okay, I'm listening!",
+      "check_question": "Okay, so antibiotics are for bacteria. But taking them for a cold can't hurt, right? Just in case, they'd still kill some of the cold germs a little?",
+      "convinced_line": "Oh! So bacteria and viruses are totally different. Antibiotics break bacteria parts, like their walls, and viruses don't even have those, they hide inside our cells. So antibiotics for a cold is like using a fly swatter on the wind!",
+      "keywords": ["antibiotic", "antibiotics", "virus", "viruses", "viral", "bacteria", "bacterial", "germ", "germs", "cold", "flu", "sick", "medicine", "infection", "immune", "vaccine", "cell", "cells", "doctor", "kill", "resistance", "penicillin", "antiviral", "disease", "pill", "pills"]
+    },
+    {
+      "id": "bio_evolution_need",
+      "subject": "Biology",
+      "concept": "Evolution",
+      "teach_prompt": "Teach Milo how animals like giraffes evolved their traits.",
+      "misconception": "Animals evolve new traits because they need them, changing during their lifetime and passing those changes to their babies (e.g. giraffes stretched their necks).",
+      "belief_detail": "Milo thinks a giraffe kept stretching to reach high leaves, its neck got a bit longer, and its babies were born with that longer neck. Animals 'try' to adapt.",
+      "correct_idea": "Variation in traits already exists in a population because of random genetic mutations. Individuals whose traits suit the environment better survive and reproduce more (natural selection), so their genes become more common. Over many generations the population changes. Individuals don't evolve during their lifetime, and traits acquired during life (like stretched muscles) aren't inherited.",
+      "key_points": [
+        {
+          "id": "random_variation",
+          "text": "Variation arises from random genetic mutations and is already present in the population; it doesn't appear because it's needed.",
+          "probe": "But how would a giraffe get a long neck if it didn't try to stretch? Things don't just happen for no reason!",
+          "mock_keywords": ["mutation", "mutations", "random", "variation", "variety", "different lengths", "some giraffes", "born with", "genes", "genetic", "dna"]
+        },
+        {
+          "id": "natural_selection",
+          "text": "Individuals with helpful traits survive and reproduce more, passing on their genes (natural selection).",
+          "probe": "Okay, so some giraffes have longer necks. So what? How does that make ALL giraffes have long necks?",
+          "mock_keywords": ["natural selection", "survive", "survival", "reproduce", "more babies", "more offspring", "pass on", "passed on", "pass down", "passed down", "fittest", "die off", "died", "starve"]
+        },
+        {
+          "id": "populations_over_generations",
+          "text": "Populations change over many generations; individuals don't evolve, and traits acquired during life aren't inherited.",
+          "probe": "But if a giraffe stretches its neck its whole life, its baby gets a little bit of that longer neck, right?",
+          "mock_keywords": ["generations", "population", "over time", "millions of years", "thousands of years", "not inherited", "aren't inherited", "isn't inherited", "can't pass on", "doesn't pass", "lamarck", "bodybuilder", "muscles", "acquired", "during its life", "in its lifetime"]
+        }
+      ],
+      "opening_line": "Giraffes are my favorite animal! Their necks are SO long. I think I know how that happened, but go for it!",
+      "check_question": "Okay, so nature picks the long-neck giraffes. But the giraffes are still kind of trying to get longer necks, and that helps a little, right?",
+      "convinced_line": "Oh, I get it now! Giraffes didn't try to grow long necks. Some were just born with longer ones by random mutation, they got more food and had more babies, and over tons of generations long necks took over. Stretching doesn't pass down, just like my dad's gym muscles didn't pass to me!",
+      "keywords": ["evolve", "evolution", "evolved", "giraffe", "giraffes", "neck", "necks", "animal", "animals", "species", "trait", "traits", "gene", "genes", "genetic", "dna", "mutation", "mutations", "selection", "natural", "survive", "survival", "reproduce", "offspring", "babies", "generation", "generations", "population", "adapt", "adaptation", "darwin", "inherit", "inherited", "stretch", "environment", "fittest"]
+    },
+    {
+      "id": "math_multiply_bigger",
+      "subject": "Math",
+      "concept": "Multiplication and division",
+      "teach_prompt": "Teach Milo what happens to a number when you multiply or divide it.",
+      "misconception": "Multiplication always makes a number bigger and division always makes it smaller.",
+      "belief_detail": "Milo learned times tables with whole numbers: 3×4=12, 12÷3=4. So he's sure 'times' means 'more' and 'divide' means 'less', no matter what the numbers are.",
+      "correct_idea": "Multiplying by a number greater than 1 makes a positive number bigger, but multiplying by a number between 0 and 1 makes it smaller (10 × 0.5 = 5, because ×½ means 'half of'). Multiplication is scaling. Likewise dividing by a number between 0 and 1 makes it bigger: 6 ÷ ½ = 12, because you're asking how many halves fit into 6.",
+      "key_points": [
+        {
+          "id": "multiply_by_fraction",
+          "text": "Multiplying by a number between 0 and 1 makes a (positive) number smaller, e.g. 10 × 0.5 = 5.",
+          "probe": "But 'times' means more! Like 5 times 3 is 15. Times always gives you more, right?",
+          "mock_keywords": ["0.5", "½", "1/2", "half", "a fraction", "less than 1", "less than one", "between 0 and 1", "smaller than 1", "0.1", "decimal", "fraction"]
+        },
+        {
+          "id": "multiplication_as_scaling",
+          "text": "Multiplication means scaling or taking 'groups of', so ×½ means 'half of'.",
+          "probe": "How can multiplying make something smaller? That's literally the opposite of what multiplying is!",
+          "mock_keywords": ["half of", "groups of", "group of", "scale", "scaling", "lots of", "copies", "of a", "part of", "portion", "means of"]
+        },
+        {
+          "id": "divide_by_fraction",
+          "text": "Dividing by a number between 0 and 1 makes a number bigger, e.g. 6 ÷ ½ = 12 (how many halves fit in 6).",
+          "probe": "Well at least dividing always makes things smaller. Like cutting a pizza into pieces!",
+          "mock_keywords": ["divide by a half", "divided by a half", "divide by 1/2", "divided by 1/2", "divide by 0.5", "divided by 0.5", "how many halves", "÷ ½", "÷ 0.5", "/ 0.5", "÷ 1/2", "12", "fit into", "goes into", "bigger when you divide"]
+        }
+      ],
+      "opening_line": "Math! I'm really good at times tables. Seven times eight is fifty-six! Okay, what are we learning?",
+      "check_question": "Okay, so multiplying by a half makes it smaller. But dividing by a half still makes it smaller too, right? Dividing is always smaller!",
+      "convinced_line": "Whoa, my brain flipped! Multiplying by a half is just taking half of something, so it gets smaller. And dividing by a half is asking how many halves fit in, so you get MORE! Times doesn't always mean more!",
+      "keywords": ["multiply", "multiplying", "multiplication", "times", "divide", "dividing", "division", "bigger", "smaller", "larger", "number", "numbers", "fraction", "fractions", "half", "halves", "decimal", "decimals", "product", "quotient", "scale", "groups", "less", "more", "result", "equals", "pizza", "one", "zero", "0.5", "1/2"]
+    },
+    {
+      "id": "math_point_nine_repeating",
+      "subject": "Math",
+      "concept": "Repeating decimals",
+      "teach_prompt": "Teach Milo how 0.999... (nines forever) compares to 1.",
+      "misconception": "0.999... (repeating forever) is slightly less than 1.",
+      "belief_detail": "Milo thinks 0.999... is 'super close but never quite' 1, always just a tiny bit short, like the last 9 is missing a little bit.",
+      "correct_idea": "0.999... with infinitely many nines is exactly equal to 1. There is no 'last' 9. There is no number between 0.999... and 1, and if two numbers have nothing between them, they're the same number. Proofs: 1/3 = 0.333..., and 3 × 1/3 = 1 = 0.999...; or let x = 0.999..., then 10x − x = 9.999... − 0.999... = 9, so 9x = 9 and x = 1.",
+      "key_points": [
+        {
+          "id": "infinite_nines",
+          "text": "The nines go on forever; there is no last 9 and no 'tiny bit' left over.",
+          "probe": "But there's always a tiny bit missing at the end! Like 0.999 is 0.001 short of 1.",
+          "mock_keywords": ["forever", "infinite", "infinitely", "never ends", "never stops", "no last", "no end", "endless", "no final"]
+        },
+        {
+          "id": "no_number_between",
+          "text": "There is no number between 0.999... and 1, so they must be the same number.",
+          "probe": "If they're so close, how do you know they're not just REALLY close but still different?",
+          "mock_keywords": ["between", "in between", "no gap", "no difference", "difference is zero", "difference of zero", "average"]
+        },
+        {
+          "id": "proof",
+          "text": "A proof such as 1/3 = 0.333... (×3 gives 0.999... = 1) or the 10x − x argument.",
+          "probe": "Can you actually prove it though? My friend says it's just a trick.",
+          "mock_keywords": ["1/3", "one third", "0.333", "10x", "x =", "9x", "times 3", "times three", "three thirds", "proof", "prove"]
+        }
+      ],
+      "opening_line": "Decimals are kind of fun. I saw a video about 0.999... and it made my head hurt. Okay, teach me!",
+      "check_question": "Okay, so 1/3 is 0.333... and three of them make 0.999... But 0.333... is a tiny bit less than 1/3 too, so it still doesn't add up to exactly 1, right?",
+      "convinced_line": "Wait, that's actually so cool. The nines never end, so there's no tiny bit missing. There's no number between them, and three thirds is one whole. So 0.999... IS 1, just written in a weird way!",
+      "keywords": ["0.999", "0.99", "999", "nine", "nines", "one", "1", "decimal", "decimals", "repeating", "repeat", "forever", "infinite", "infinity", "equal", "equals", "same", "less", "between", "third", "thirds", "1/3", "0.333", "fraction", "number", "close", "proof", "prove", "limit", "difference"]
+    },
+    {
+      "id": "math_longer_decimal_bigger",
+      "subject": "Math",
+      "concept": "Comparing decimals",
+      "teach_prompt": "Teach Milo how to tell which of two decimals is bigger.",
+      "misconception": "A decimal with more digits is bigger, so 0.25 is bigger than 0.5.",
+      "belief_detail": "Milo compares decimals like whole numbers: 25 is bigger than 5, so 0.25 must be bigger than 0.5. Longer numbers are bigger numbers.",
+      "correct_idea": "Decimals are compared by place value, not by length. The first digit after the point is tenths, the next is hundredths. 0.5 means 5 tenths, while 0.25 means 2 tenths and 5 hundredths, so 0.5 is bigger. You can write 0.5 as 0.50 (50 hundredths) to compare it with 0.25 (25 hundredths). Adding zeros at the end doesn't change the value.",
+      "key_points": [
+        {
+          "id": "place_value",
+          "text": "Decimal places have place values (tenths, hundredths...), so you compare digit by digit from the left.",
+          "probe": "But 25 is bigger than 5! So 0.25 has to be bigger than 0.5. It has more numbers in it!",
+          "mock_keywords": ["tenths", "tenth", "hundredths", "hundredth", "place value", "first digit after", "from the left", "left to right", "digit by digit"]
+        },
+        {
+          "id": "compare_values",
+          "text": "Concretely, 0.5 is 5 tenths (half) while 0.25 is 2 tenths and 5 hundredths (a quarter), so 0.5 is bigger.",
+          "probe": "How can 0.5 be bigger? It's shorter! Shorter numbers are smaller numbers.",
+          "mock_keywords": ["half", "quarter", "50 cents", "25 cents", "money", "dollar", "0.5 is bigger", "0.5 is larger", "5 tenths", "five tenths", "2 tenths", "two tenths", "pizza"]
+        },
+        {
+          "id": "trailing_zeros",
+          "text": "Adding zeros at the end doesn't change a decimal's value (0.5 = 0.50), so you can line up places to compare.",
+          "probe": "So is 0.50 bigger than 0.5 then? It's longer!",
+          "mock_keywords": ["0.50", "trailing zero", "add a zero", "adding a zero", "add zeros", "adding zeros", "same value", "same number", "50 hundredths", "fifty hundredths", "line up"]
+        }
+      ],
+      "opening_line": "I'm awesome at comparing numbers! Bigger numbers have more digits, easy. What do you want to teach me?",
+      "check_question": "Okay, 0.5 beats 0.25. But 0.125 is bigger than 0.5 though, right? It's way longer!",
+      "convinced_line": "Ohhh! The spots after the dot are tenths, hundredths and so on, so I have to look at the first spot first. 0.5 is a half, like 50 cents, and 0.25 is just a quarter. Longer doesn't mean bigger!",
+      "keywords": ["decimal", "decimals", "bigger", "smaller", "larger", "compare", "comparing", "digit", "digits", "place", "value", "tenth", "tenths", "hundredth", "hundredths", "point", "0.5", "0.25", "0.50", "half", "quarter", "longer", "length", "zero", "zeros", "number", "numbers", "cents", "money", "dollar", "fraction"]
+    }
+  ]
+}

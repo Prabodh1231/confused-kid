@@ -1,0 +1,17 @@
+[project]
+name = "confused-kid"
+version = "1.0.0"
+description = "Teach an AI student that secretly holds a misconception; an LLM judge decides when it's fixed."
+requires-python = ">=3.10"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+filterwarnings = ["ignore::DeprecationWarning"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "B"]
+ignore = ["B905", "E501"]
