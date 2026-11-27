@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import html
 import time
-from datetime import datetime
+from datetime import datetime, timezone
 from urllib.parse import quote
 from zoneinfo import ZoneInfo
 
@@ -65,7 +65,10 @@ def fmt_time(ts: float, tz: str | None) -> str:
         zone = ZoneInfo(tz) if tz else None
     except Exception:
         zone = None
-    dt = datetime.fromtimestamp(ts, zone) if zone else datetime.fromtimestamp(ts).astimezone()
+    try:
+        dt = datetime.fromtimestamp(ts, zone) if zone else datetime.fromtimestamp(ts).astimezone()
+    except (OSError, OverflowError, ValueError):  # e.g. Windows can't convert pre-1970 local times
+        dt = datetime.fromtimestamp(ts, timezone.utc)
     return dt.strftime("%I:%M %p").lstrip("0")
 
 
