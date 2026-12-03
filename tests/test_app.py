@@ -299,3 +299,27 @@ def test_damaged_syllabus_files_on_disk_dont_break_the_page(syl_dir):
     _button(at, "nav_syllabus").click().run()
     assert not at.exception
     assert _button(at, "syl_del_bad-lessons")                  # still deletable from the page
+
+
+def test_failed_save_warns_and_keeps_the_syllabus_in_the_tab(tmp_path, monkeypatch):
+    blocked = tmp_path / "not-a-folder"                         # stands in for read-only hosting
+    blocked.write_text("x", encoding="utf-8")
+    monkeypatch.setenv("CK_SYLLABUS_DIR", str(blocked))
+    at = AppTest.from_file(APP, default_timeout=30).run()
+    _load_sample_and_save(at)
+    assert len(at.session_state.syllabi) == 1
+    assert any("Couldn't save" in t.value for t in at.toast)
+    assert any("Couldn't save" in w.value and "Export" in w.value for w in at.warning)
+    assert any(s.value.startswith("Added") for s in at.success)
+
+
+def test_failed_delete_keeps_the_syllabus(syl_dir):
+    at = AppTest.from_file(APP, default_timeout=30).run()
+    _load_sample_and_save(at)
+    sid = next(iter(at.session_state.syllabi))
+    path = syl_dir / f"{sid}.json"
+    path.unlink()
+    path.mkdir()                                                # can't be removed like a file
+    _button(at, f"syl_del_{sid}").click().run()
+    assert not at.exception and sid in at.session_state.syllabi
+    assert any("Couldn't delete" in e.value for e in at.error)

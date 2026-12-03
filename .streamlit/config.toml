@@ -6,3 +6,8 @@ primaryColor = "#00a884"
 
 [browser]
 gatherUsageStats = false
+
+[server]
+# Per-file upload limit in MB (Streamlit's default is 200). Syllabus files are small, and this bounds
+# the memory used to parse a PDF or a .json import. Scanned PDFs only send their first 12 pages to OCR.
+maxUploadSize = 25

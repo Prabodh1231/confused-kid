@@ -172,3 +172,32 @@ def test_load_all_skips_files_without_units_and_drops_broken_lessons(tmp_path, s
     assert [s.id for s in loaded] == [sample_syllabus.id] and loaded[0].lessons == []
     assert store.ids() == {"empty", "list", sample_syllabus.id}
     assert SessionStore().ids() == set()
+
+
+# ---------------------------------------------------------------- storage failures
+def test_store_save_failure_raises_and_keeps_the_earlier_copy(tmp_path, sample_syllabus, monkeypatch):
+    blocked = tmp_path / "not-a-folder"
+    blocked.write_text("x", encoding="utf-8")
+    with pytest.raises(OSError):
+        SyllabusStore(blocked).save(sample_syllabus)            # e.g. read-only hosting
+
+    store = SyllabusStore(tmp_path / "store")
+    store.save(sample_syllabus)
+    saved = tmp_path / "store" / f"{sample_syllabus.id}.json"
+    before = saved.read_bytes()
+
+    def fail(*args):
+        raise PermissionError(13, "Permission denied")
+
+    monkeypatch.setattr("confused_kid.syllabus.os.replace", fail)
+    sample_syllabus.title = "Changed"
+    with pytest.raises(PermissionError):
+        store.save(sample_syllabus)
+    assert saved.read_bytes() == before
+    assert [p.name for p in saved.parent.iterdir()] == [saved.name]     # no temp file left behind
+
+
+def test_store_delete_failure_raises(tmp_path):
+    (tmp_path / "stuck.json").mkdir()                           # a folder can't be removed like a file
+    with pytest.raises(OSError):
+        SyllabusStore(tmp_path).delete("stuck")

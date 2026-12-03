@@ -8,6 +8,7 @@ the app always shows the result in an editable table, and can re-read the text w
 from __future__ import annotations
 
 import json
+import os
 import re
 from collections.abc import Iterable
 from dataclasses import asdict, dataclass, field
@@ -400,11 +401,19 @@ class SyllabusStore:
         return self.root / f"{slugify(syl_id) or 'syllabus'}.json"
 
     def save(self, syl: Syllabus) -> None:
+        """Write the syllabus to disk. Raises OSError if it can't (read-only hosting, full disk).
+
+        It goes to a temporary file first, so a failed save leaves any earlier copy intact.
+        """
+        self.root.mkdir(parents=True, exist_ok=True)
+        target = self._path(syl.id)
+        tmp = target.with_name(target.name + ".tmp")
         try:
-            self.root.mkdir(parents=True, exist_ok=True)
-            self._path(syl.id).write_text(json.dumps(syl.to_dict(), indent=2, ensure_ascii=False), encoding="utf-8")
+            tmp.write_text(json.dumps(syl.to_dict(), indent=2, ensure_ascii=False), encoding="utf-8")
+            os.replace(tmp, target)
         except OSError:
-            pass          # read-only hosting: the copy in session state still works; export is available
+            tmp.unlink(missing_ok=True)
+            raise
 
     def load_all(self) -> list[Syllabus]:
         """Every saved syllabus that has units. Damaged files are skipped, not raised."""
@@ -428,20 +437,19 @@ class SyllabusStore:
             return set()
 
     def delete(self, syl_id: str) -> None:
-        try:
-            target = self._path(syl_id)
-            if target.exists():
-                target.unlink(missing_ok=True)
-                return
-            if self.root.is_dir():
-                for p in self.root.glob("*.json"):
-                    try:
-                        if json.loads(p.read_text(encoding="utf-8")).get("id") == syl_id:
-                            p.unlink(missing_ok=True)
-                    except (OSError, ValueError, TypeError, AttributeError):
-                        continue
-        except OSError:
-            pass
+        """Remove the syllabus's file (found by name, or by the id inside it). Raises OSError if it can't."""
+        target = self._path(syl_id)
+        if target.exists():
+            target.unlink(missing_ok=True)
+            return
+        if self.root.is_dir():
+            for p in self.root.glob("*.json"):
+                try:
+                    found = json.loads(p.read_text(encoding="utf-8")).get("id") == syl_id
+                except (OSError, ValueError, TypeError, AttributeError):
+                    continue          # an unreadable file can't be checked; it isn't this one as far as we know
+                if found:
+                    p.unlink(missing_ok=True)
 
 
 class SessionStore:

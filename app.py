@@ -82,6 +82,7 @@ def init_state(env: dict[str, str]) -> None:
     ss.setdefault("toast", None)          # (text, icon) shown once as a toast, visible wherever the chat is scrolled
     ss.setdefault("syl_draft", None)
     ss.setdefault("syl_msg", None)
+    ss.setdefault("unsaved", {})          # syllabus id -> why the store couldn't save it
     if "store" not in ss:
         ss.store = store_from_env(env)
         ss.syllabi = {s.id: s for s in ss.store.load_all()}
@@ -375,10 +376,23 @@ def render_home(bank, settings: Settings, comp_error: str | None) -> None:
 
 
 # --------------------------------------------------------------------------- syllabus page
-def _save_syllabus(syl: Syllabus) -> None:
+def _os_reason(e: OSError) -> str:
+    return e.strerror or type(e).__name__
+
+
+def _save_syllabus(syl: Syllabus) -> bool:
+    """Keep the syllabus in this session and save it with the store. False, with a warning, if saving failed."""
     ss = st.session_state
     ss.syllabi[syl.id] = syl
-    ss.store.save(syl)
+    try:
+        ss.store.save(syl)
+    except OSError as e:
+        ss.unsaved[syl.id] = _os_reason(e)
+        ss.toast = (f"Couldn't save “{syl.title}” on this server ({ss.unsaved[syl.id]}). Use Export on the "
+                    "My syllabus page to keep a copy.", "⚠️")
+        return False
+    ss.unsaved.pop(syl.id, None)
+    return True
 
 
 def _taken_ids() -> set[str]:
@@ -475,8 +489,8 @@ def render_syllabus_review(backend) -> None:
             st.error("There are no units to save yet. Fill in at least a course and a unit.")
         else:
             syl.id = unique_syllabus_id(syl.title, _taken_ids())
-            _save_syllabus(syl)
-            ss.syl_draft, ss.syl_msg = None, ("ok", f"Saved “{syl.title}”. Pick a unit below to start.")
+            verb = "Saved" if _save_syllabus(syl) else "Added"     # if saving failed, a warning says so
+            ss.syl_draft, ss.syl_msg = None, ("ok", f"{verb} “{syl.title}”. Pick a unit below to start.")
             ss.syl_pick = syl.id
             st.rerun()
     if c2.button("Re-read with AI", key="syl_ai", width="stretch", disabled=backend is None,
@@ -609,8 +623,14 @@ def render_syllabus_manage() -> None:
                            file_name=f"{sid}.json", mime="application/json", key=f"syl_export_{sid}",
                            icon=":material/download:", width="stretch")
         if c3.button("Delete", key=f"syl_del_{sid}", icon=":material/delete:", width="stretch"):
-            ss.store.delete(sid)
-            ss.syllabi.pop(sid, None)
+            try:
+                ss.store.delete(sid)
+            except OSError as e:
+                ss.syl_msg = ("error", f"Couldn't delete “{syl.title}” from this server ({_os_reason(e)}), "
+                                       "so it's still here.")
+            else:
+                ss.syllabi.pop(sid, None)
+                ss.unsaved.pop(sid, None)
             st.rerun()
 
 
@@ -622,6 +642,11 @@ def render_syllabus_page(settings: Settings) -> None:
                 'syllabus, pick a semester, course and unit, then choose: <b>Teach Sam</b> (Sam, a confused '
                 'classmate, gets an AI-generated misconception about the unit for you to fix) or <b>Quiz me</b> '
                 '(Sam asks you exam-style questions and the judge grades each answer).</div></div>')
+        unsaved = [(ss.syllabi[i].title, why) for i, why in ss.unsaved.items() if i in ss.syllabi]
+        if unsaved:
+            names = ", ".join(f"“{title}”" for title, _ in unsaved)
+            st.warning(f"Couldn't save {names} on this server ({unsaved[-1][1]}). This browser tab has the only "
+                       "copy, so use Export below before you close it.", icon="⚠️")
         if ss.syl_msg:
             kind, text = ss.syl_msg
             (st.success if kind == "ok" else st.error)(text)

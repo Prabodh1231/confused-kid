@@ -46,7 +46,9 @@ Open **📚 My syllabus** in the sidebar and upload your syllabus. The app split
   (`CK_SYLLABUS_DIR`). Replaying a saved lesson or quiz works offline and costs nothing. Everyone
   using the same server shares that folder, so a public deployment should set
   `CK_SYLLABUS_STORAGE=session`. That keeps each visitor's syllabi in their own browser session
-  and writes nothing to disk. Use **Export** to keep a copy.
+  and writes nothing to disk. Use **Export** to keep a copy. If the folder can't be written (for
+  example read-only hosting), the app says so and keeps the syllabus in the tab so you can export
+  it. Uploads are capped at 25 MB per file (`maxUploadSize` in `.streamlit/config.toml`).
 
 | Review what was found | Quiz chat | Quiz gap map |
 |---|---|---|
@@ -105,11 +107,26 @@ indicator is visible. Set `CK_MOCK_DELAY=0` to turn that off.
 
 ## Quick start
 
+macOS / Linux:
+
 ```bash
 python -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
 streamlit run app.py
 ```
+
+Windows (PowerShell):
+
+```powershell
+python -m venv .venv
+.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+streamlit run app.py
+```
+
+If PowerShell says running scripts is disabled, skip the activate line and call the venv's Python
+directly: `.venv\Scripts\python -m pip install -r requirements.txt`, then
+`.venv\Scripts\python -m streamlit run app.py`.
 
 With no API key the app starts in **offline mock mode**, so you can click through the whole flow
 straight away.
@@ -126,6 +143,12 @@ export OPENROUTER_MODEL=nvidia/nemotron-3-ultra-550b-a55b:free   # any model id;
 streamlit run app.py
 ```
 
+```powershell
+$env:OPENROUTER_API_KEY = "sk-or-..."
+$env:OPENROUTER_MODEL = "nvidia/nemotron-3-ultra-550b-a55b:free"   # any model id; free ones end in ":free"
+streamlit run app.py
+```
+
 Free models come and go, so check [openrouter.ai/models](https://openrouter.ai/models?max_price=0)
 for current ids. You can set different models per role (`OPENROUTER_STUDENT_MODEL`,
 `OPENROUTER_JUDGE_MODEL`). The judge needs a model that follows JSON instructions reliably, and
@@ -136,6 +159,11 @@ message on a 429, and the eval script has `--sleep`.
 
 ```bash
 export ANTHROPIC_API_KEY=sk-ant-...
+streamlit run app.py
+```
+
+```powershell
+$env:ANTHROPIC_API_KEY = "sk-ant-..."
 streamlit run app.py
 ```
 
@@ -222,7 +250,7 @@ pip install -r requirements-dev.txt
 pytest -q
 ```
 
-There are 189 tests, and none need network or API keys. They cover:
+There are 193 tests, and none need network or API keys. They cover:
 - bank validation and judge JSON parsing (code fences, prose, loose types, unknown ids, the repair retry)
 - the offline keyword judge: whole-word matching that still accepts plurals, negated keywords, restated
   misconceptions, and the "offline keyword check" labels
@@ -233,9 +261,11 @@ There are 189 tests, and none need network or API keys. They cover:
 - the chat UI builders, including HTML escaping of hostile text
 - syllabus parsing (text and real PDF fixtures, .docx, encodings), the vision route for scans and
   photos, AI structuring, lesson and quiz generation and validation (including bad JSON), offline
-  quizzes, the quiz engine (grading, nudges, skip, off-topic, failures), and .json imports (damaged or
-  hand-edited files are rejected or cleaned, and an import never replaces a saved syllabus)
-- end-to-end UI runs with Streamlit's `AppTest`: starting chats, switching between them, the ⋮ menu, judge spoilers, a run against an unreachable API endpoint, the syllabus page (sample → review → save → offline quiz), save/reload/delete, and the AI teach-from-syllabus path with a scripted fake model
+  quizzes, and the quiz engine (grading, nudges, skip, off-topic, failures)
+- syllabus storage: .json imports (damaged or hand-edited files are rejected or cleaned, and an import
+  never replaces a saved syllabus), and disk save and delete failures (they raise, and a failed save
+  keeps the earlier copy)
+- end-to-end UI runs with Streamlit's `AppTest`: starting chats, switching between them, the ⋮ menu, judge spoilers, a run against an unreachable API endpoint, the syllabus page (sample → review → save → offline quiz), save/reload/delete (including the warnings when saving or deleting fails), and the AI teach-from-syllabus path with a scripted fake model
 
 ## Deploy (Streamlit Community Cloud)
 
