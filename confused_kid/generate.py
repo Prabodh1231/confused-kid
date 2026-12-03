@@ -194,7 +194,9 @@ def lesson_from_generated(data: dict, syl: Syllabus, semester: str, course: Cour
         }
     except (KeyError, TypeError, AttributeError) as e:
         raise GenerationError(f"The generated lesson is missing a field ({e}).") from e
-    if not raw["misconception"] or not raw["correct_idea"] or len(kps) < 2:
+    if (not raw["concept"] or not raw["misconception"] or not raw["correct_idea"]
+            or not raw["opening_line"] or not raw["check_question"] or not raw["convinced_line"]
+            or len(kps) < 2 or any(not kp["text"] or not kp["probe"] for kp in kps)):
         raise GenerationError("The generated lesson is incomplete (it needs a misconception and 2+ key points).")
     try:
         return parse_misconception(raw)
@@ -250,12 +252,15 @@ def quiz_from_generated(data: dict, semester: str, course: Course, unit: Unit, s
         for i, q in enumerate(data["questions"][:10]):
             pts = []
             for j, p in enumerate(q["points"][:4]):
+                pt_text = str(p["text"]).strip()
+                if not pt_text:
+                    continue
                 pid = slugify(str(p.get("id") or f"point_{j + 1}")).replace("-", "_") or f"point_{j + 1}"
                 if any(x["id"] == pid for x in pts):
                     pid = f"{pid}_{j + 1}"
-                pts.append({"id": pid, "text": str(p["text"]).strip(), "hint": str(p.get("hint", "")).strip(),
+                pts.append({"id": pid, "text": pt_text, "hint": str(p.get("hint", "")).strip(),
                             "evidence": [str(e).lower().strip() for e in p.get("evidence", []) if str(e).strip()]
-                            or _tokens(str(p["text"]))[:6]})
+                            or _tokens(pt_text)[:6]})
             if not pts or not str(q.get("question", "")).strip():
                 continue
             questions.append({"id": f"q{i + 1}", "topic": str(q.get("topic") or unit.title).strip(),
@@ -273,7 +278,7 @@ def quiz_from_generated(data: dict, semester: str, course: Course, unit: Unit, s
 
 
 # ==================================================================== offline quiz (no API)
-_PURPOSE = ["used", "use ", "because", "purpose", "helps", "so that", "allows", "needed", "lets", "in order to"]
+_PURPOSE = ["used", "use", "because", "purpose", "helps", "so that", "allows", "needed", "lets", "in order to"]
 _EXAMPLE = ["for example", "e.g", "such as", "example", "for instance", "like when", "consider"]
 _CONTRAST = ["whereas", "while", "unlike", "difference", "differ", "but", "however", "compared", "instead"]
 
@@ -305,7 +310,8 @@ def offline_quiz(semester: str, course: Course, unit: Unit, n: int = 5) -> Quiz:
     Much weaker than AI questions: they check that an answer engages with the topic and has the right
     shape (a purpose, an example, a contrast), not that it's correct. Labelled as such in the UI.
     """
-    topics = [_mid(t) for t in (unit.topics or [unit.title])]
+    raw_topics = unit.topics or ([unit.title] if unit.title.strip() else [unit.label or course.name or "this unit"])
+    topics = [_mid(t) for t in raw_topics]
     questions = []
     for i in range(min(n, max(len(topics), 1) + 1)):
         t = topics[i % len(topics)]

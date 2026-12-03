@@ -20,7 +20,7 @@ from .llm import LLMError
 from .personas import CLASSMATE, Persona
 from .relevance import classify_relevance
 
-SKIP_PHRASES = {"skip", "pass", "next", "idk", "i dont know", "i don't know", "no idea", "not sure", "dont know",
+SKIP_PHRASES = {"skip", "pass", "next", "idk", "i dont know", "i don't know", "no idea", "dont know",
                 "don't know", "skip this", "next question"}
 
 
@@ -112,7 +112,7 @@ class _RelevanceView:
     """Adapter so the off-topic gate can read a quiz like a misconception."""
 
     def __init__(self, quiz: Quiz):
-        self.keywords, self.subject, self.source = quiz.keywords, quiz.subject, "syllabus"
+        self.keywords, self.subject, self.source, self.persona = quiz.keywords, quiz.subject, "syllabus", quiz.persona
 
 
 @dataclass
@@ -135,6 +135,8 @@ class QuizSession:
     kind: str = "quiz"
 
     def __post_init__(self):
+        if not self.quiz.questions:
+            raise ValueError("Quiz must contain at least one question.")
         self.results = {q.id: QuestionResult() for q in self.quiz.questions}
         self._relevance = _RelevanceView(self.quiz)
         if not self.turns:
@@ -227,8 +229,11 @@ class QuizSession:
         self.turns.append(Turn("student", text, mode=d.mode))
 
     def _fail(self, teacher: Turn, event: str, error: LLMError) -> None:
-        teacher.events.append(event)
-        teacher.error = error.user_message()
+        if event not in teacher.events:
+            teacher.events.append(event)
+        msg = error.user_message()
+        teacher.errors[event] = msg
+        teacher.error = teacher.error or msg
         self.last_error = error
         if event == "judge_failed":
             self.stats.judge_failures += 1

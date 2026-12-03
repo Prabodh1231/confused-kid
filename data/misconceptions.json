@@ -61,7 +61,7 @@
           "id": "force_changes_motion",
           "text": "A force changes motion (speeds up, slows down or turns an object); it isn't needed just to maintain motion.",
           "probe": "If you don't need a force to move, then what are forces even for?",
-          "mock_keywords": ["change motion", "changes motion", "change its motion", "change speed", "changes speed", "change direction", "speed up or slow down", "accelerat", "f = ma", "f=ma", "start or stop", "to change"]
+          "mock_keywords": ["change motion", "changes motion", "change its motion", "change speed", "changes speed", "change direction", "speed up or slow down", "accelerate", "accelerates", "accelerating", "acceleration", "f = ma", "f=ma", "start or stop", "to change"]
         }
       ],
       "opening_line": "Forces! I know you have to push stuff to make it go. Like my skateboard. What else is there to know?",

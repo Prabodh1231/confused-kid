@@ -137,6 +137,56 @@ def test_openrouter_retries_without_json_mode_when_unsupported():
     assert "response_format" not in comp.calls[1]
 
 
+NO_REASONING = {"reasoning": {"enabled": False}}
+
+
+def test_openrouter_student_skips_reasoning_and_judge_keeps_it():
+    client, comp = or_client(o_msg("hi"), o_msg('{"resolved": false}'))
+    b = OpenRouterBackend(api_key="k", client=client)
+    b.complete(role="student", system="S", messages=[])
+    b.complete(role="judge", system="S", messages=[], json_schema={"type": "object"})
+    assert comp.calls[0]["extra_body"] == NO_REASONING and comp.calls[0]["max_tokens"] == 600
+    assert "extra_body" not in comp.calls[1] and comp.calls[1]["max_tokens"] == 4000
+
+
+@pytest.mark.parametrize("first", [o_msg(None, finish="length"), o_msg('{"resol', finish="length"), o_msg("")])
+def test_openrouter_judge_retries_without_reasoning_when_it_eats_the_budget(first):
+    client, comp = or_client(first, o_msg('{"resolved": true}'))
+    out = OpenRouterBackend(api_key="k", client=client).complete(
+        role="judge", system="S", messages=[], json_schema={"type": "object"})
+    assert out == '{"resolved": true}' and len(comp.calls) == 2
+    assert "extra_body" not in comp.calls[0] and comp.calls[1]["extra_body"] == NO_REASONING
+    assert comp.calls[1]["response_format"] == {"type": "json_object"}
+
+
+def test_openrouter_judge_empty_after_retry_is_an_error():
+    client, comp = or_client(o_msg(None, finish="length"), o_msg(None))
+    with pytest.raises(LLMError) as e:
+        OpenRouterBackend(api_key="k", client=client).complete(role="judge", system="S", messages=[])
+    assert e.value.kind == "empty" and len(comp.calls) == 2
+
+
+def test_openrouter_drops_reasoning_setting_when_model_rejects_it():
+    client, comp = or_client(openai.BadRequestError("reasoning unsupported", response=_resp(400), body=None),
+                             o_msg("hello"))
+    out = OpenRouterBackend(api_key="k", client=client).complete(role="student", system="S", messages=[])
+    assert out == "hello" and "extra_body" not in comp.calls[1]
+
+
+def test_openrouter_drops_extra_body_before_response_format():
+    client, comp = or_client(
+        o_msg(None, finish="length"),
+        openai.BadRequestError("reasoning unsupported", response=_resp(400), body=None),
+        o_msg('{"resolved": true}'),
+    )
+    out = OpenRouterBackend(api_key="k", client=client).complete(
+        role="judge", system="S", messages=[], json_schema={"type": "object"})
+    assert out == '{"resolved": true}' and len(comp.calls) == 3
+    assert comp.calls[1]["extra_body"] == NO_REASONING
+    assert comp.calls[2]["response_format"] == {"type": "json_object"}
+    assert "extra_body" not in comp.calls[2]
+
+
 @pytest.mark.parametrize("response, kind", [
     (NS(error={"message": "Rate limit exceeded", "code": 429}, choices=None), "rate_limit"),
     (NS(error=None, choices=[]), "empty"),
@@ -200,5 +250,22 @@ def test_generator_role_uses_judge_model_and_longer_timeout():
 
     OpenRouterBackend(api_key="k", client=Client(), judge_model="judge/m").complete(
         role="generator", system="S", messages=[Message("user", "go")], json_schema={"type": "object"})
-    assert comp.calls[0]["model"] == "judge/m" and comp.calls[0]["max_tokens"] == 4000
+    assert comp.calls[0]["model"] == "judge/m" and comp.calls[0]["max_tokens"] == 12000
+    assert "extra_body" not in comp.calls[0]        # the generator keeps reasoning
     assert seen == {"timeout": 180.0}
+
+
+@pytest.mark.parametrize("role, timeout", [("judge", 150.0), ("student", None)])
+def test_openrouter_judge_gets_a_longer_timeout_than_the_student(role, timeout):
+    comp = FakeCompletions(o_msg('{"resolved": true}'))
+    seen = {}
+
+    class Client:
+        chat = NS(completions=comp)
+
+        def with_options(self, **kw):
+            seen.update(kw)
+            return self
+
+    OpenRouterBackend(api_key="k", client=Client()).complete(role=role, system="S", messages=[])
+    assert seen.get("timeout") == timeout

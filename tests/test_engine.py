@@ -151,3 +151,15 @@ def test_mock_judge_requires_answering_the_check_question(falling):
     assert s.meter == 50
     out = s.teach("Great job buddy, you are doing so well today!")
     assert out.student.mode == "probe" and s.meter == 50
+
+
+def test_distinct_judge_and_student_errors_render_separately(falling):
+    from confused_kid import chat_ui as ui
+
+    s = make(falling, ScriptedJudge(LLMError("timeout", "slow")),
+             RecordingStudent(error=LLMError("rate_limit", "429")))
+    out = s.teach(ON_TOPIC)
+    assert out.teacher.errors["judge_failed"] == LLMError("timeout", "slow").user_message()
+    assert out.teacher.errors["student_fallback"] == LLMError("rate_limit", "429").user_message()
+    html = ui.conversation_html(s, "UTC", show_judge=False)
+    assert "took too long" in html and "rate limiting" in html

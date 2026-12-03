@@ -376,8 +376,9 @@ def notice_chips(turn, name: str, show_judge: bool, mode: str = "teach") -> str:
             ev = "confirmed_keyword"
         if ev in chips:
             kind, template = chips[ev]
+            err = turn.errors.get(ev) or turn.error or "unknown error"
             text = template.format(name=esc(name), meter=turn.meter_after,
-                                   error=esc((turn.error or "unknown error").rstrip(".")))
+                                   error=esc(err.rstrip(".")))
             out.append(chip(text, kind))
     if show_judge and turn.verdict is not None:
         v = turn.verdict

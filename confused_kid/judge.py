@@ -106,8 +106,8 @@ def _normalize_points(value, valid_ids: list[str], notes: list[str]) -> list[str
     lookup = {v.lower(): v for v in valid_ids}
     out: list[str] = []
     for item in value:
-        key = str(item).strip().strip("`'\"").lower()
-        key = key.split(":")[0].strip()   # tolerate "same_acceleration: All objects ..."
+        key = str(item).strip().strip("`'\"")
+        key = key.split(":")[0].strip().strip("`'\"").lower()   # tolerate "`same_acceleration`: All objects ..."
         match = lookup.get(key)
         if match is None:
             notes.append(f"ignored unknown key point id {item!r}")

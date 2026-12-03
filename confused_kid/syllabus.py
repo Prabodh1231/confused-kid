@@ -116,12 +116,44 @@ class Syllabus:
             topics = [t.strip() for t in re.split(r"[;\n]", str(r.get("Topics") or "")) if t.strip()]
             sems.setdefault(sem, {}).setdefault(key, []).append(
                 Unit(label=unit or "Unit", title=str(r.get("Unit title") or "").strip(), topics=topics))
-        semesters = [Semester(label=s, courses=[Course(name=n, code=c, units=us) for (c, n), us in cs.items()])
+        semesters = [Semester(label=s, courses=[Course(name=n, code=c, units=_dedup_units(us))
+                                                for (c, n), us in cs.items()])
                      for s, cs in sems.items()]
         syl = cls(title=title, semesters=semesters, source=source)
         if keep is not None:
             syl.id, syl.lessons, syl.quizzes = keep.id, keep.lessons, keep.quizzes
         return syl
+
+
+def _dedup_units(units: list[Unit]) -> list[Unit]:
+    """Ensure unit names within a course are unique so every unit stays selectable."""
+    seen: set[str] = set()
+    for u in units:
+        if u.name in seen:
+            base, k = u.label, 2
+            u.label = f"{base} ({k})"
+            while u.name in seen:
+                k += 1
+                u.label = f"{base} ({k})"
+        seen.add(u.name)
+    return units
+
+
+def unique_syllabus_id(title: str, existing: set[str] | dict[str, object]) -> str:
+    """A slug id for ``title`` that is new and also saves to a new file name.
+
+    Ids become file names through :func:`slugify`, which caps them at 60 characters, so the base is
+    shortened enough to keep a "-2" style suffix, and existing ids are compared by their file names.
+    """
+    taken = set(existing) | {slugify(i) for i in existing}
+    base = slugify(title) or "syllabus"
+    if base not in taken:
+        return base
+    base = base[:54].rstrip("-") or "syllabus"
+    k = 2
+    while f"{base}-{k}" in taken:
+        k += 1
+    return f"{base}-{k}"
 
 
 def slugify(text: str) -> str:
@@ -141,7 +173,7 @@ _UNIT_RE = re.compile(rf"^\W*(?P<kind>unit|module|chapter|block)\s*[-–:.]?\s*(
 _CODE = r"[A-Z]{2,6}[-\s]?\d{3,4}[A-Z]?"
 _COURSE_KV = re.compile(r"(?:course|subject|paper)\s*(?:title|name)\s*[:\-–]\s*(?P<name>[^|\t]+?)(?:\s{2,}|\t|\||$|L\s*-\s*T\s*-\s*P|credits)", re.I)
 _CODE_KV = re.compile(rf"(?:course|subject|paper)\s*code\s*[:\-–]\s*(?P<code>{_CODE})", re.I)
-_CODE_LINE = re.compile(rf"^\W*(?P<code>{_CODE})\s*[:\-–|.]?\s*(?P<name>[A-Za-z][A-Za-z0-9&,()/' .+-]{{2,80}}?)\s*(?:\(|\||L\s*-\s*T|credits|$)", re.I)
+_CODE_LINE = re.compile(rf"^\W*(?P<code>{_CODE})\s*[:\-–|.]?\s*(?P<name>[A-Za-z][A-Za-z0-9&,()/' .+-]{{2,80}}?)\s*(?:\(|\||(?i:l\s*-\s*t|credits)|$)")
 _STOP_RE = re.compile(r"^\W*(text\s*books?|reference\s*books?|references|suggested\s*readings?|course\s*outcomes?|"
                       r"learning\s*outcomes?|list\s*of\s*(experiments|practicals)|practicals?|lab(oratory)?\s*(work|experiments)?|"
                       r"evaluation|assessment|total\s*(hours|lectures)|web\s*resources|e-?resources|mode\s*of\s*evaluation)\b", re.I)
@@ -322,7 +354,17 @@ class SyllabusStore:
 
     def delete(self, syl_id: str) -> None:
         try:
-            self._path(syl_id).unlink(missing_ok=True)
+            target = self._path(syl_id)
+            if target.exists():
+                target.unlink(missing_ok=True)
+                return
+            if self.root.is_dir():
+                for p in self.root.glob("*.json"):
+                    try:
+                        if json.loads(p.read_text(encoding="utf-8")).get("id") == syl_id:
+                            p.unlink(missing_ok=True)
+                    except (OSError, ValueError, TypeError, AttributeError):
+                        continue
         except OSError:
             pass
 

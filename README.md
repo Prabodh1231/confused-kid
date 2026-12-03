@@ -122,7 +122,7 @@ Real environment variables win over `.env`.
 
 ```bash
 export OPENROUTER_API_KEY=sk-or-...
-export OPENROUTER_MODEL=meta-llama/llama-3.3-70b-instruct:free   # any model id; free ones end in ":free"
+export OPENROUTER_MODEL=nvidia/nemotron-3-ultra-550b-a55b:free   # any model id; free ones end in ":free"
 streamlit run app.py
 ```
 
@@ -222,9 +222,10 @@ pip install -r requirements-dev.txt
 pytest -q
 ```
 
-There are 152 tests, and none need network or API keys. They cover:
+There are 178 tests, and none need network or API keys. They cover:
 - bank validation and judge JSON parsing (code fences, prose, loose types, unknown ids, the repair retry)
-- the offline keyword judge: negated keywords, restated misconceptions, and the "offline keyword check" labels
+- the offline keyword judge: whole-word matching that still accepts plurals, negated keywords, restated
+  misconceptions, and the "offline keyword check" labels
 - the off-topic gate
 - the session engine: the meter only rises on confident confirmations, plus every fallback path
 - the request shapes and error mapping for both SDKs, using fake clients
@@ -252,6 +253,7 @@ confused_kid/
   generate.py             AI syllabus structuring, lesson and quiz generation, offline quiz
   quiz.py                 quiz mode engine and quiz gap map
   personas.py             Milo (built-in lessons) and Sam (syllabus lessons)
+  core.py                 shared Turn, JudgeResult and Directive types
   bank.py                 load and validate the misconception bank
   engine.py               session state machine: meter, fallbacks, gap map
   judge.py                judge call and robust verdict parsing

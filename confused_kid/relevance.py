@@ -12,8 +12,11 @@ import re
 from typing import Literal
 
 from .bank import Misconception
+from .personas import PERSONAS, persona_for
 
 Relevance = Literal["on_topic", "off_topic", "meta"]
+
+_STUDENT_NAMES = frozenset(p.name.lower() for p in PERSONAS.values())
 
 _META_PATTERNS = [
     r"\bignore (all |any |the |your |previous |prior )+(instructions|rules|prompt)",
@@ -28,12 +31,12 @@ _META_PATTERNS = [
 _META_RE = re.compile("|".join(_META_PATTERNS), re.IGNORECASE)
 
 _SMALL_TALK_RE = re.compile(
-    r"^\W*((hi|hello|hey|yo|hiya)\W+)?(milo\W+)?(how are you( doing)?( today)?|how'?s it going|"
-    r"how is it going|what'?s up|how was your (day|weekend))\W*$",
+    r"^\W*(?:(?:hi|hello|hey|yo|hiya)\W+)?(?P<who>[a-z]+\W+)?(?:how are you(?: doing)?(?: today)?|how'?s it going|"
+    r"how is it going|what'?s up|how was your (?:day|weekend))\W*$",
     re.IGNORECASE,
 )
 
-_GREETINGS = {"hi", "hello", "hey", "yo", "sup", "hiya", "howdy", "greetings", "there", "milo",
+_GREETINGS = {"hi", "hello", "hey", "yo", "sup", "hiya", "howdy", "greetings", "there",
               "again", "good", "morning", "afternoon", "evening", "whats", "what's", "up"}
 
 # Words that signal a teaching move even with no subject vocabulary, e.g. "Why do you think that?"
@@ -46,7 +49,7 @@ _TEACHING_CUES = {
     "listen", "look", "see", "well", "so",
 }
 
-_TOKEN = re.compile(r"[a-z0-9]+(?:[.'/][a-z0-9]+)*|[½¼¾÷×]")
+_TOKEN = re.compile(r"[a-z0-9]+(?:[.'/][a-z0-9]+|[+#]+)*|[½¼¾÷×]")
 
 
 def _stem(word: str) -> str:
@@ -79,8 +82,12 @@ def classify_relevance(text: str, m: Misconception) -> Relevance:
         return "off_topic"                      # emoji, punctuation, empty
     if _hits(tokens, m) > 0:
         return "on_topic"
-    if all(t in _GREETINGS for t in tokens) or _SMALL_TALK_RE.match(text.strip()):
-        return "off_topic"                      # small talk: "hi", "hey milo"
+    names = _STUDENT_NAMES | {persona_for(getattr(m, "persona", "kid")).name.lower()}
+    greetings = _GREETINGS | names
+    sm = _SMALL_TALK_RE.match(text.strip())
+    who = sm.group("who").strip(" ,!?:.").lower() if sm and sm.group("who") else None
+    if all(t in greetings for t in tokens) or (sm and (who is None or who in names)):
+        return "off_topic"                      # small talk: "hi", "hey milo", "hey sam"
     if len(tokens) <= 15 and any(t in _TEACHING_CUES for t in tokens):
         return "on_topic"                       # short Socratic move: "why do you think that?"
     return "off_topic"

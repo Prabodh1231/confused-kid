@@ -89,19 +89,30 @@ def build_student_system(m: Misconception, d: Directive, persona: Persona | None
     )
 
 
-def build_student_messages(transcript: list[Turn]) -> list[Message]:
+def build_student_messages(transcript: list[Turn], persona: Persona | None = None,
+                           quiz: bool = False) -> list[Message]:
     """Teacher turns become user messages, student turns assistant messages.
 
-    The API requires the first message to be from the user, so a stage direction opens the
-    conversation before the student's opening line.
+    The API requires the first message to be from the user, and many providers reject or misbehave
+    on conversations ending with an assistant turn, so synthetic stage directions wrap either end
+    when needed.
     """
-    msgs: list[Message] = [Message("user", "(The tutoring session starts. Say hi to your teacher.)")]
+    other = persona.other if persona is not None else "your teacher"
+    if quiz:
+        opener = f"(You are revising for an exam with {other}.)"
+    elif persona is not None and persona.key != "kid":
+        opener = f"(The study session starts. Say hi to {other}.)"
+    else:
+        opener = "(The tutoring session starts. Say hi to your teacher.)"
+    msgs: list[Message] = [Message("user", opener)]
     for turn in transcript:
         role = "user" if turn.role == "teacher" else "assistant"
         if msgs and msgs[-1].role == role:   # keep strict alternation
             msgs[-1] = Message(role, msgs[-1].content + "\n\n" + turn.text)
         else:
             msgs.append(Message(role, turn.text))
+    if msgs[-1].role == "assistant":
+        msgs.append(Message("user", "(Continue in character, following the note in your system instructions.)"))
     return msgs
 
 

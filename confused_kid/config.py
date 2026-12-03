@@ -80,9 +80,10 @@ class Settings:
         return f"{PROVIDER_LABELS[self.provider]} · student {self.student_model} · judge {self.judge_model}"
 
 
-def _float(env: Mapping[str, str], key: str, default: float) -> float:
+def env_float(env: Mapping[str, str], key: str, default: float) -> float:
     try:
-        return float(env.get(key, default))
+        val = env.get(key)
+        return float(val) if val not in (None, "") else default
     except (TypeError, ValueError):
         return default
 
@@ -126,10 +127,10 @@ def load_settings(env: Mapping[str, str] | None = None, provider: str | None = N
         judge_model=judge_model,
         student_effort=env.get("ANTHROPIC_STUDENT_EFFORT", "low"),
         judge_effort=env.get("ANTHROPIC_JUDGE_EFFORT", "medium"),
-        threshold=_float(env, "CK_CONFIDENCE_THRESHOLD", 0.6),
+        threshold=env_float(env, "CK_CONFIDENCE_THRESHOLD", 0.6),
         max_turns=_int(env, "CK_MAX_TURNS", 10),
         confirmations=_int(env, "CK_CONFIRMATIONS", 2),
-        mock_delay=_float(env, "CK_MOCK_DELAY", 0.0),
+        mock_delay=env_float(env, "CK_MOCK_DELAY", 0.0),
         vision_model=env.get("OPENROUTER_VISION_MODEL", "") if chosen == "openrouter" else "",
     )
 

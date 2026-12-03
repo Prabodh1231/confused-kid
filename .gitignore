@@ -8,3 +8,4 @@ venv/
 .ruff_cache/
 evals/results/
 data/syllabi/
+.claude/

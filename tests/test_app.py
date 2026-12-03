@@ -190,6 +190,20 @@ def test_syllabus_sample_saves_and_offline_quiz_runs(syl_dir):
     assert any("📝" in h.value and "row" in h.value for h in at.get("html"))   # quiz shows in the chat list
 
 
+def test_replaying_a_saved_quiz_with_no_questions_shows_an_error(syl_dir):
+    at = AppTest.from_file(APP, default_timeout=30).run()
+    _load_sample_and_save(at)
+    at.session_state["pick_mode"] = "Quiz me"
+    at.run()
+    _button(at, "syl_start").click().run()
+    syl = next(iter(at.session_state.syllabi.values()))
+    syl.quizzes[0]["questions"] = []                           # e.g. a hand-edited JSON export
+    _button(at, "nav_syllabus").click().run()
+    _button(at, "replay_q_0").click().run()
+    assert not at.exception
+    assert any("Couldn't load saved quiz" in e.value for e in at.error)
+
+
 def test_saved_syllabus_reloads_and_can_be_deleted(syl_dir):
     at = AppTest.from_file(APP, default_timeout=30).run()
     _load_sample_and_save(at)
@@ -258,3 +272,16 @@ def test_teach_from_syllabus_with_a_scripted_model(syl_dir, monkeypatch):
     assert s.turns[-1].text == "Okay, but where do the operators wait while you scan?"
     saved = next(iter(at.session_state.syllabi.values()))
     assert saved.lessons[0]["concept"] == LESSON["concept"]   # cached for offline replay
+
+
+def test_saving_two_syllabi_with_same_title_does_not_overwrite(syl_dir):
+    at = AppTest.from_file(APP, default_timeout=30).run()
+    _load_sample_and_save(at)
+    first = next(iter(at.session_state.syllabi.values()))
+    first.lessons.append({"concept": "old lesson"})
+    _button(at, "syl_sample").click().run()
+    _button(at, "syl_save").click().run()
+    assert len(at.session_state.syllabi) == 2
+    ids = list(at.session_state.syllabi)
+    assert ids == ["sample-b-tech-cse", "sample-b-tech-cse-2"]
+    assert at.session_state.syllabi["sample-b-tech-cse-2"].lessons == []

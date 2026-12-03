@@ -1,4 +1,5 @@
-from confused_kid.syllabus import SessionStore, Syllabus, SyllabusStore, parse_syllabus_text, store_from_env
+from confused_kid.syllabus import (SessionStore, Syllabus, SyllabusStore, parse_syllabus_text,
+                                   store_from_env, unique_syllabus_id)
 
 
 def test_store_from_env_picks_session_or_disk(tmp_path, sample_syllabus):
@@ -74,3 +75,40 @@ def test_store_save_load_delete(tmp_path, sample_syllabus):
     assert [x.title for x in loaded] == ["Sample"] and loaded[0].counts == sample_syllabus.counts
     store.delete(sample_syllabus.id)
     assert store.load_all() == []
+
+
+def test_code_line_ignores_lowercase_prose_and_dedups_units(tmp_path):
+    text = "See 101 - read the handbook before class.\nUnit 1: Sets, logic\n"
+    s = parse_syllabus_text(text, title="Discrete Math")
+    assert s.semesters[0].courses[0].code == ""
+
+    dup = Syllabus.from_rows([
+        {"Semester": "Sem I", "Course code": "CS101", "Course": "Intro", "Unit": "Unit I",
+         "Unit title": "Basics", "Topics": "a"},
+        {"Semester": "Sem I", "Course code": "CS101", "Course": "Intro", "Unit": "Unit I",
+         "Unit title": "Basics", "Topics": "b"},
+    ], title="Dup")
+    names = [u.name for u in dup.semesters[0].courses[0].units]
+    assert names == ["Unit I: Basics", "Unit I (2): Basics"]
+
+    assert unique_syllabus_id("My syllabus", {"my-syllabus"}) == "my-syllabus-2"
+    assert unique_syllabus_id("My syllabus", {"My Syllabus"}) == "my-syllabus-2"   # same file name
+
+    store = SyllabusStore(tmp_path)
+    (tmp_path / "different-filename.json").write_text('{"id": "custom-id", "title": "T", "semesters": []}',
+                                                     encoding="utf-8")
+    store.delete("custom-id")
+    assert store.load_all() == []
+
+
+def test_long_titles_get_distinct_files(tmp_path):
+    title = "Bachelor of Technology Computer Science and Engineering Second Year Syllabus 2024"
+    store, ids = SyllabusStore(tmp_path), {}
+    for n in (1, 2, 3):
+        s = Syllabus.from_rows([{"Semester": "S1", "Course": "C", "Unit": "U1", "Unit title": f"t{n}"}], title=title)
+        s.id = unique_syllabus_id(s.title, ids)
+        ids[s.id] = s
+        store.save(s)
+    assert len(list(tmp_path.glob("*.json"))) == 3
+    store.delete(list(ids)[1])
+    assert sorted(x.semesters[0].courses[0].units[0].title for x in store.load_all()) == ["t1", "t3"]

@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import io
+import time
 from dataclasses import dataclass, field
 
 from .llm import LLMBackend, LLMError, Message
@@ -71,8 +72,9 @@ def _docx_text(data: bytes) -> str:
         for row in table.rows:
             cells = []
             for cell in row.cells:
-                if cell.text.strip() and cell.text not in cells:
-                    cells.append(cell.text.strip())
+                cell_text = cell.text.strip()
+                if cell_text and cell_text not in cells:
+                    cells.append(cell_text)
             lines.append("   ".join(cells))
     return "\n".join(lines)
 
@@ -87,25 +89,35 @@ def _pdf_page_images(pages) -> list[tuple[bytes, str]]:
         if page_images:
             # A scanned page is usually one big image; take the largest on the page.
             img = max(page_images, key=lambda im: len(im.data))
-            mime = IMAGE_TYPES.get(_ext(img.name), "image/png")
+            mime = IMAGE_TYPES.get(_ext(img.name), "")
             images.append(_shrink(img.data, mime))
     return images
 
 
 def _shrink(data: bytes, mime: str) -> tuple[bytes, str]:
-    """Keep images under the API size limit by re-encoding as JPEG when needed."""
+    """Keep images under the API size limit and in a supported format by re-encoding as JPEG."""
     if len(data) <= MAX_IMAGE_BYTES and mime in IMAGE_TYPES.values():
         return data, mime
     try:
         from PIL import Image
 
-        im = Image.open(io.BytesIO(data)).convert("RGB")
-        im.thumbnail((2000, 2000))
-        out = io.BytesIO()
-        im.save(out, "JPEG", quality=85)
-        return out.getvalue(), "image/jpeg"
+        im = Image.open(io.BytesIO(data))
+        if im.mode in ("RGBA", "LA") or (im.mode == "P" and "transparency" in im.info):
+            rgba = im.convert("RGBA")
+            bg = Image.new("RGB", rgba.size, (255, 255, 255))
+            bg.paste(rgba, mask=rgba.split()[-1])
+            im = bg
+        else:
+            im = im.convert("RGB")
+        for max_dim, quality in ((2000, 85), (1600, 75), (1200, 65)):
+            im.thumbnail((max_dim, max_dim))
+            out = io.BytesIO()
+            im.save(out, "JPEG", quality=quality)
+            if out.tell() <= MAX_IMAGE_BYTES or quality == 65:
+                return out.getvalue(), "image/jpeg"
     except Exception:
-        return data, mime
+        return data, mime or "image/png"
+    return data, mime or "image/png"
 
 
 def ocr_images(backend: LLMBackend, images: list[tuple[bytes, str]]) -> str:
@@ -113,7 +125,14 @@ def ocr_images(backend: LLMBackend, images: list[tuple[bytes, str]]) -> str:
     texts = []
     for i, image in enumerate(images, start=1):
         msg = Message("user", f"Transcribe page {i} of the syllabus.", images=(image,))
-        texts.append(backend.complete(role="vision", system=OCR_SYSTEM, messages=[msg]))
+        try:
+            texts.append(backend.complete(role="vision", system=OCR_SYSTEM, messages=[msg]))
+        except LLMError as e:
+            if len(images) > 1 and e.kind == "rate_limit":
+                time.sleep(1.5)
+                texts.append(backend.complete(role="vision", system=OCR_SYSTEM, messages=[msg]))
+            else:
+                raise
     return "\n\n".join(texts)
 
 

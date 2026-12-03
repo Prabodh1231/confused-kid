@@ -15,16 +15,16 @@ import pandas as pd
 import streamlit as st
 
 from confused_kid import chat_ui as ui
-from confused_kid.bank import load_bank, misconception_to_dict, parse_misconception
+from confused_kid.bank import BankError, load_bank, misconception_to_dict, parse_misconception
 from confused_kid.config import (KEY_VARS, PROVIDER_LABELS, PROVIDERS, Settings, build_components,
-                                 default_models, load_settings, project_env, resolve_provider)
+                                 default_models, env_float, load_settings, project_env, resolve_provider)
 from confused_kid.engine import TeachingSession
 from confused_kid.generate import GenerationError, generate_lesson, generate_quiz, offline_quiz, structure_syllabus
 from confused_kid.ingest import UPLOAD_TYPES, IngestError, extract_text
 from confused_kid.llm import LLMError
 from confused_kid.personas import CLASSMATE
 from confused_kid.quiz import QuizSession, quiz_from_dict, quiz_to_dict
-from confused_kid.syllabus import Syllabus, parse_syllabus_text, store_from_env
+from confused_kid.syllabus import Syllabus, parse_syllabus_text, store_from_env, unique_syllabus_id
 
 st.set_page_config(page_title="Confused Kid", page_icon="🧒", layout="wide", initial_sidebar_state="auto")
 
@@ -166,12 +166,13 @@ def sidebar(env: dict[str, str], bank, tz: str | None) -> tuple[Settings, str | 
             lesson = ss.lessons[i]
             with st.container(key=f"lrow_{i}"):
                 st.html(ui.chat_row_html(lesson, tz, active=lesson is ss.session and ss.view == "chat"))
-                st.button(f"Open chat {i + 1}", key=f"lbtn_{i}", on_click=open_lesson, args=(i,))
+                st.button(f"Open {lesson.title}", key=f"lbtn_{i}", on_click=open_lesson, args=(i,))
 
         st.html('<div class="ck side-label">Settings</div>')
         provider = st.radio("Model provider", PROVIDERS, format_func=PROVIDER_LABELS.get, key="provider")
         api_key = None
-        student_model, judge_model = default_models(provider, env)
+        default_student, default_judge = default_models(provider, env)
+        student_model, judge_model = default_student, default_judge
         if provider != "mock":
             var = KEY_VARS[provider]
             api_key = env.get(var)
@@ -183,8 +184,10 @@ def sidebar(env: dict[str, str], bank, tz: str | None) -> tuple[Settings, str | 
                     help=f"Kept in this browser session only. Or set {var} before launching.",
                 ) or None
             with st.expander("Models"):
-                student_model = st.text_input("Student model", student_model, key=f"sm_{provider}")
-                judge_model = st.text_input("Judge and generator model", judge_model, key=f"jm_{provider}")
+                student_model = (st.text_input("Student model", default_student, key=f"sm_{provider}")
+                                 or "").strip() or default_student
+                judge_model = (st.text_input("Judge and generator model", default_judge, key=f"jm_{provider}")
+                               or "").strip() or default_judge
                 if provider == "openrouter":
                     st.caption("Free models end in `:free`. See openrouter.ai/models.")
         defaults = load_settings(env)          # CK_CONFIDENCE_THRESHOLD, CK_MAX_TURNS, CK_CONFIRMATIONS
@@ -210,10 +213,10 @@ def sidebar(env: dict[str, str], bank, tz: str | None) -> tuple[Settings, str | 
                 "teach Sam (an AI-generated misconception) or let Sam quiz you."
             )
 
-    settings = Settings(provider=provider, api_key=api_key, student_model=student_model.strip(),
-                        judge_model=judge_model.strip(), threshold=threshold, max_turns=max_turns,
+    settings = Settings(provider=provider, api_key=api_key, student_model=student_model,
+                        judge_model=judge_model, threshold=threshold, max_turns=max_turns,
                         confirmations=confirmations,
-                        mock_delay=float(env.get("CK_MOCK_DELAY", "0.8") or 0),
+                        mock_delay=env_float(env, "CK_MOCK_DELAY", 0.8),
                         vision_model=env.get("OPENROUTER_VISION_MODEL", "") if provider == "openrouter" else "",
                         student_effort=env.get("ANTHROPIC_STUDENT_EFFORT", "low"),
                         judge_effort=env.get("ANTHROPIC_JUDGE_EFFORT", "medium"))
@@ -277,10 +280,13 @@ def render_alerts(sess, settings: Settings, comp_error: str | None) -> None:
 def timeline_chart(timeline: list[dict], threshold: float):
     rows = []
     for t in timeline:
-        rows.append({"Turn": t["turn"], "Series": "Meter", "Value": t["meter"], "Outcome": t["outcome"]})
+        rows.append({"Turn": t["turn"], "Series": "Meter", "Value": t["meter"],
+                     "Outcome": t["outcome"], "Confidence": "—"})
         # Turns with no verdict (off-topic, skipped, judge unavailable) sit on the baseline.
         conf = round(t["confidence"] * 100) if t["confidence"] is not None else 0
-        rows.append({"Turn": t["turn"], "Series": "Judge confidence", "Value": conf, "Outcome": t["outcome"]})
+        conf_label = f"{conf}%" if t["confidence"] is not None else "—"
+        rows.append({"Turn": t["turn"], "Series": "Judge confidence", "Value": conf,
+                     "Outcome": t["outcome"], "Confidence": conf_label})
     if not rows:
         return None
     df = pd.DataFrame(rows)
@@ -293,7 +299,7 @@ def timeline_chart(timeline: list[dict], threshold: float):
     conf = alt.Chart(df[df.Series == "Judge confidence"]).mark_circle(size=130, opacity=.95).encode(
         x=x, y=y, color=alt.Color("Outcome:N", scale=colors,
                                   legend=alt.Legend(orient="bottom", title=None, columns=3, labelLimit=220)),
-        tooltip=["Turn", "Outcome", alt.Tooltip("Value:Q", title="Confidence %")])
+        tooltip=["Turn", "Outcome", alt.Tooltip("Confidence:N", title="Confidence")])
     rule = alt.Chart(pd.DataFrame({"y": [threshold * 100]})).mark_rule(strokeDash=[4, 4], opacity=.5).encode(y="y:Q")
     return (rule + meter + conf).properties(height=220)
 
@@ -459,9 +465,7 @@ def render_syllabus_review(backend) -> None:
         if not syl.semesters:
             st.error("There are no units to save yet. Fill in at least a course and a unit.")
         else:
-            if syl.id in ss.syllabi:                # keep generated lessons when re-saving
-                old = ss.syllabi[syl.id]
-                syl.lessons, syl.quizzes = old.lessons, old.quizzes
+            syl.id = unique_syllabus_id(syl.title, ss.syllabi)
             _save_syllabus(syl)
             ss.syl_draft, ss.syl_msg = None, ("ok", f"Saved “{syl.title}”. Pick a unit below to start.")
             ss.syl_pick = syl.id
@@ -508,9 +512,10 @@ def render_syllabus_start(backend, settings: Settings) -> None:
     course_name = c2.selectbox("Course", course_names, key=f"pick_course_{syl.id}_{sem}")
     course = syl.course(sem, course_name)
     c3, c4 = st.columns(2)
-    unit_name = c3.selectbox("Unit", [u.name for u in course.units], key=f"pick_unit_{syl.id}_{course_name}")
+    unit_name = c3.selectbox("Unit", [u.name for u in course.units], key=f"pick_unit_{syl.id}_{sem}_{course_name}")
     unit = syl.unit(sem, course_name, unit_name)
-    topic = c4.selectbox("Topic", ["Any topic in this unit", *unit.topics], key=f"pick_topic_{syl.id}_{unit_name}")
+    topic = c4.selectbox("Topic", ["Any topic in this unit", *unit.topics],
+                         key=f"pick_topic_{syl.id}_{sem}_{course_name}_{unit_name}")
     topic = None if topic.startswith("Any topic") else topic
     mode = st.segmented_control("Mode", ["Teach Sam", "Quiz me"], default="Teach Sam", key="pick_mode",
                                 help="Teach: Sam gets a hidden misconception about the unit. "
@@ -559,16 +564,29 @@ def render_syllabus_start(backend, settings: Settings) -> None:
     if saved_l or saved_q:
         with st.expander(f"Saved for this unit: {len(saved_l)} lesson(s), {len(saved_q)} quiz(zes). Replays work offline"):
             for i, raw in enumerate(saved_l):
-                if st.button(f"🧑‍🏫 Teach again: {raw['concept']}", key=f"replay_l_{i}"):
-                    open_chat(TeachingSession(parse_misconception(raw), student, judge, student_name=CLASSMATE.name,
-                                              threshold=settings.threshold, max_turns=settings.max_turns,
-                                              confirmations_required=settings.confirmations))
-                    st.rerun()
+                concept = raw.get("concept", f"Lesson {i + 1}")
+                if st.button(f"🧑‍🏫 Teach again: {concept}", key=f"replay_l_{i}"):
+                    try:
+                        m = parse_misconception(raw)
+                    except (BankError, KeyError, ValueError, TypeError) as e:
+                        st.error(f"Couldn't load saved lesson ({e}).")
+                    else:
+                        open_chat(TeachingSession(m, student, judge, student_name=CLASSMATE.name,
+                                                  threshold=settings.threshold, max_turns=settings.max_turns,
+                                                  confirmations_required=settings.confirmations))
+                        st.rerun()
             for i, raw in enumerate(saved_q):
                 label = "AI" if raw.get("source") == "ai" else "offline"
-                if st.button(f"📝 Retake quiz ({len(raw['questions'])} {label} questions)", key=f"replay_q_{i}"):
-                    open_chat(QuizSession(quiz_from_dict(raw), student, judge, threshold=settings.threshold))
-                    st.rerun()
+                n_q = len(raw.get("questions", []))
+                if st.button(f"📝 Retake quiz ({n_q} {label} questions)", key=f"replay_q_{i}"):
+                    try:
+                        # QuizSession rejects a quiz with no questions (ValueError), so build it here too.
+                        q_sess = QuizSession(quiz_from_dict(raw), student, judge, threshold=settings.threshold)
+                    except (KeyError, ValueError, TypeError) as e:
+                        st.error(f"Couldn't load saved quiz ({e}).")
+                    else:
+                        open_chat(q_sess)
+                        st.rerun()
 
 
 def render_syllabus_manage() -> None:

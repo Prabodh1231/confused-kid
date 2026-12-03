@@ -38,11 +38,14 @@ class Turn:
     events: list[str] = field(default_factory=list)
     meter_after: int | None = None
     error: str | None = None                 # user-facing error message, if a fallback fired
+    errors: dict[str, str] = field(default_factory=dict)  # per-event error messages (judge vs student)
     at: float = field(default_factory=time.time)  # unix timestamp, for message times in the UI
 
     def to_dict(self) -> dict:
         d = asdict(self)
         d["verdict"] = self.verdict.to_public_dict() if self.verdict else None
+        if not d["errors"]:
+            d.pop("errors", None)
         return d
 
 

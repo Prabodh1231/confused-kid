@@ -3,7 +3,7 @@
 Usage:
     python evals/run_judge_eval.py                       # provider from LLM_PROVIDER / keys (mock if none)
     python evals/run_judge_eval.py --provider mock       # offline keyword baseline
-    python evals/run_judge_eval.py --provider openrouter --model meta-llama/llama-3.3-70b-instruct:free --sleep 4
+    python evals/run_judge_eval.py --provider openrouter --model nvidia/nemotron-3-ultra-550b-a55b:free --sleep 4
     python evals/run_judge_eval.py --provider anthropic  # claude-opus-5-5 by default
 
 Each sample is judged as a one-turn transcript: the student's opening line, then the
@@ -86,9 +86,10 @@ def compute_metrics(rows: list[dict], threshold: float) -> dict:
     for r in ok:
         p_res = r["confidence"] if r["pred_resolved"] else 1 - r["confidence"]
         brier += (p_res - float(r["exp_resolved"])) ** 2
-        bins[min(int(r["confidence"] * 5), 4)].append(r["correct"])
+        bins[min(int(r["confidence"] * 5), 4)].append((r["confidence"], r["correct"]))
         (conf_right if r["correct"] else conf_wrong).append(r["confidence"])
-    ece = sum(len(v) / len(ok) * abs(sum(v) / len(v) - (b + 0.5) / 5) for b, v in bins.items()) if ok else 0.0
+    ece = (sum(len(v) / len(ok) * abs(sum(c for _, c in v) / len(v) - sum(p for p, _ in v) / len(v))
+               for v in bins.values()) if ok else 0.0)
 
     confident = [r for r in ok if r["confidence"] >= threshold]
     return {

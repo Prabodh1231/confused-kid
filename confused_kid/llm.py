@@ -23,8 +23,8 @@ from typing import Literal
 Role = Literal["student", "judge", "generator", "vision"]
 
 ANTHROPIC_DEFAULT_MODEL = "claude-opus-5-5"
-OPENROUTER_DEFAULT_MODEL = "meta-llama/llama-3.3-70b-instruct:free"
-OPENROUTER_DEFAULT_VISION_MODEL = "google/gemma-3-27b-it:free"
+OPENROUTER_DEFAULT_MODEL = "nvidia/nemotron-3-ultra-550b-a55b:free"
+OPENROUTER_DEFAULT_VISION_MODEL = "nvidia/nemotron-3.5-super-vl:free"
 OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
 
 # Models that accept the server-side refusal fallback parameter (see Anthropic docs).
@@ -73,6 +73,17 @@ class Message:
 
 
 _LONG_ROLES = ("generator", "vision")   # bigger outputs, longer timeouts
+
+# Many free OpenRouter models are "reasoning" models: their hidden thinking counts against
+# max_tokens, so a tight cap can leave nothing for the answer (an empty reply). The student is
+# a character making small talk and vision only transcribes, so both skip reasoning. The judge
+# and generator keep it and get budgets big enough for reasoning plus the answer.
+_OR_MAX_TOKENS = {"student": 600, "vision": 4000, "judge": 4000, "generator": 12000}
+# Reasoning plus a 4000-token judge reply can take well over a minute on a free model, so the judge
+# also gets a longer timeout than the client's 60 s default.
+_OR_TIMEOUTS = {"judge": 150.0, "generator": 180.0, "vision": 180.0}
+_OR_NO_REASONING_ROLES = ("student", "vision")
+_OR_NO_REASONING = {"reasoning": {"enabled": False}}
 
 
 class LLMBackend(ABC):
@@ -208,29 +219,52 @@ class OpenRouterBackend(LLMBackend):
 
     def complete(self, *, role: Role, system: str, messages: list[Message],
                  json_schema: dict | None = None) -> str:
-        import openai
-
         kwargs: dict = dict(
             model=self.model_for(role),
             messages=[{"role": "system", "content": system}]
             + [{"role": m.role, "content": self._content(m)} for m in messages],
-            max_tokens={"judge": 1200, "student": 400}.get(role, 4000),
+            max_tokens=_OR_MAX_TOKENS[role],
             temperature=0.8 if role == "student" else (0.5 if role == "generator" else 0.0),
         )
         client = self.client
-        if role in _LONG_ROLES and hasattr(client, "with_options"):
-            client = client.with_options(timeout=180.0)
-        want_json = json_schema is not None and self.json_mode
+        if role in _OR_TIMEOUTS and hasattr(client, "with_options"):
+            client = client.with_options(timeout=_OR_TIMEOUTS[role])
+        optional: dict = {}
+        if json_schema is not None and self.json_mode:
+            optional["response_format"] = {"type": "json_object"}
+        if role in _OR_NO_REASONING_ROLES:
+            optional["extra_body"] = _OR_NO_REASONING
+        text, finish = self._read(self._request(client, kwargs, optional))
+        if (not text or finish == "length") and "extra_body" not in optional:
+            # The model's hidden reasoning used up the token budget, leaving the answer empty or
+            # cut off. Ask once more with reasoning switched off.
+            retry_text, _ = self._read(self._request(client, kwargs, {**optional, "extra_body": _OR_NO_REASONING}))
+            text = retry_text or text
+        if not text:
+            raise LLMError("empty", "The model returned an empty message.")
+        return text
+
+    @staticmethod
+    def _request(client, kwargs: dict, optional: dict):
+        """Send one request. On a 400, strip unsupported optional parameters cleanly:
+        drop the reasoning setting before dropping JSON mode."""
+        import openai
+
+        attempts = [optional]
+        if "extra_body" in optional:
+            without_reasoning = {k: v for k, v in optional.items() if k != "extra_body"}
+            if without_reasoning:
+                attempts.append(without_reasoning)
+        if optional:
+            attempts.append({})
+
         try:
-            try:
-                response = client.chat.completions.create(
-                    **kwargs, **({"response_format": {"type": "json_object"}} if want_json else {}),
-                )
-            except openai.BadRequestError:
-                if not want_json:
-                    raise
-                # Some free models don't support JSON mode: retry with prompt-only JSON.
-                response = client.chat.completions.create(**kwargs)
+            for i, opt in enumerate(attempts):
+                try:
+                    return client.chat.completions.create(**kwargs, **opt)
+                except openai.BadRequestError:
+                    if i == len(attempts) - 1:
+                        raise
         except openai.AuthenticationError as e:
             raise LLMError("auth", str(e)) from e
         except openai.PermissionDeniedError as e:
@@ -244,6 +278,9 @@ class OpenRouterBackend(LLMBackend):
         except openai.APIStatusError as e:
             raise LLMError(_status_kind(e.status_code, str(e)), str(e)) from e
 
+    @staticmethod
+    def _read(response) -> tuple[str, str | None]:
+        """Return (text, finish_reason). The text may be empty; the caller decides what to do."""
         # OpenRouter can return HTTP 200 with an error object instead of choices.
         error = getattr(response, "error", None)
         if error:
@@ -251,14 +288,12 @@ class OpenRouterBackend(LLMBackend):
             code = error.get("code", 0) if isinstance(error, dict) else 0
             raise LLMError(_status_kind(int(code or 0), msg) if code else "server", msg)
         if not getattr(response, "choices", None):
-            raise LLMError("empty", "No choices in response.")
+            return "", None
         choice = response.choices[0]
-        if getattr(choice, "finish_reason", None) == "content_filter":
+        finish = getattr(choice, "finish_reason", None)
+        if finish == "content_filter":
             raise LLMError("refusal", "The model's content filter blocked the reply.")
-        text = (choice.message.content or "").strip()
-        if not text:
-            raise LLMError("empty", "The model returned an empty message.")
-        return text
+        return (choice.message.content or "").strip(), finish
 
     @staticmethod
     def _content(m: Message):

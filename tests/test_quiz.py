@@ -110,3 +110,40 @@ def test_llm_judge_and_student_quiz_prompts(quiz):
     out = LLMStudent(sb).quiz_reply(quiz, q, s.turns[1:], Directive("probe", focus=q.points[1]))
     assert out == "Wait, but why do we even need it?"
     assert q.question in sb.calls[0]["system"] and q.points[1].text in sb.calls[0]["system"]
+
+
+def test_quiz_completion_ends_with_user_message_for_llm_student(quiz):
+    from confused_kid.quiz import Quiz
+
+    short_quiz = Quiz(id=quiz.id, title=quiz.title, course=quiz.course, context=quiz.context,
+                      questions=quiz.questions[:1], source=quiz.source, persona=quiz.persona)
+    sb = FakeBackend("Nice, that makes sense!", "Thanks for helping me review!")
+    s = QuizSession(short_quiz, LLMStudent(sb), ScriptedJudge(verdict(True, 0.9)))
+    s.teach("A stack is LIFO and helps with undo.")
+    assert s.status == "complete" and s.end_reason == "quiz_done"
+    assert len(sb.calls) == 2
+    assert sb.calls[0]["messages"][-1].role == "user"
+    assert sb.calls[1]["messages"][-1].role == "user"
+
+
+def test_not_sure_does_not_skip_and_empty_quiz_is_rejected(quiz):
+    from confused_kid.quiz import Quiz
+
+    with pytest.raises(ValueError, match="at least one question"):
+        QuizSession(Quiz(id="empty", title="U", course="C", context="ctx", questions=()),
+                    RecordingStudent(), ScriptedJudge())
+    s = QuizSession(quiz, RecordingStudent(), ScriptedJudge(verdict(False, 0.3, quiz.questions[0].point_ids)))
+    s.teach("not sure")
+    assert s.index == 0 and "skipped" not in s.turns[-2].events
+    assert "low_confidence" in s.turns[-2].events
+
+
+def test_duplicate_student_fallback_on_final_question_does_not_duplicate_chip(quiz):
+    from confused_kid.quiz import Quiz
+
+    short_quiz = Quiz(id=quiz.id, title=quiz.title, course=quiz.course, context=quiz.context,
+                      questions=quiz.questions[:1], source=quiz.source, persona=quiz.persona)
+    s = QuizSession(short_quiz, RecordingStudent(error=LLMError("timeout", "slow")),
+                    ScriptedJudge(verdict(True, 0.9)))
+    s.teach("A stack is LIFO and helps with undo.")
+    assert s.turns[-3].events.count("student_fallback") == 1

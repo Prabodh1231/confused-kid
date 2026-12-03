@@ -77,3 +77,23 @@ def test_unsupported_and_broken_files():
         extract_text("slides.pptx", b"x")
     with pytest.raises(IngestError):
         extract_text("broken.pdf", b"%PDF-1.4 garbage")
+
+
+def test_shrink_handles_rgba_and_unknown_format_and_docx_dedups_cells():
+    import docx
+    from PIL import Image
+
+    from confused_kid.ingest import MAX_IMAGE_BYTES, _docx_text, _shrink
+
+    rgba = io.BytesIO()
+    Image.new("RGBA", (20, 20), (0, 0, 0, 0)).save(rgba, "PNG")
+    out, mime = _shrink(rgba.getvalue(), "")
+    assert mime == "image/jpeg" and len(out) <= MAX_IMAGE_BYTES
+    assert Image.open(io.BytesIO(out)).getpixel((10, 10))[0] > 200   # transparent -> white, not black
+
+    d = docx.Document()
+    t = d.add_table(rows=1, cols=2)
+    t.rows[0].cells[0].text, t.rows[0].cells[1].text = "  Unit I ", "Unit I  "
+    buf = io.BytesIO()
+    d.save(buf)
+    assert _docx_text(buf.getvalue()).strip() == "Unit I"

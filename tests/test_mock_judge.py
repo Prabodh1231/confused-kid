@@ -71,3 +71,53 @@ def test_syllabus_lessons_flag_the_ai_written_answer_key(falling):
     gm = s.gap_map()
     assert gm.ai_generated and "AI-generated" in gm.to_markdown()
     assert "AI-generated: check it against your course notes" in ui.gap_map_html(gm, "Sam", None)
+
+
+def test_asserted_respects_word_boundaries():
+    assert not asserted("i am confused about this", "used")
+    assert not asserted("try 120 divided by 2", "12")
+    assert not asserted("think about it twice", "ice")
+    assert not asserted("force equals mass times acceleration", "accelerate")
+    assert asserted("they accelerate at the same rate", "accelerate")
+
+
+def test_asserted_accepts_plurals_and_inflections():
+    assert asserted("stacks are lifo and queues are fifo", "stack")
+    assert asserted("stacks are lifo and queues are fifo", "queue")
+    assert asserted("you can add trailing zeros", "trailing zero")
+    assert asserted("the earth is tilted", "tilt")
+    assert asserted("the car accelerated", "accelerate")
+    assert not asserted("12345 is big", "12")                # digits never take a suffix
+    assert not asserted("a stackoverflow post", "stack")      # a longer word, not an inflection
+    assert not asserted("it's not stacks", "stack")           # still negated
+
+
+def test_force_lesson_credits_acceleration(bank):
+    m = bank.get("phys_force_keeps_moving")
+    kp = next(k for k in m.key_points if k.id == "force_changes_motion")
+    assert any(asserted("a force is what causes acceleration", k) for k in kp.mock_keywords)
+
+
+def test_offline_quiz_credits_plural_topic_words():
+    from confused_kid.generate import offline_quiz
+    from confused_kid.quiz import QuizSession
+    from confused_kid.syllabus import Course, Unit
+
+    unit = Unit("Unit II", "Stacks and Queues", ["Stacks", "Queues"])
+    quiz = offline_quiz("Sem III", Course("Data Structures", "CS301", [unit]), unit, n=3)
+    s = QuizSession(quiz, MockStudent(), MockJudge())
+    s.teach("Stacks are used because they let you undo actions in the order they happened, last in first out.")
+    assert s.correct == 1
+
+
+def test_check_question_still_required_after_clarify_detour(falling):
+    s = TeachingSession(falling, MockStudent(), MockJudge())
+    for msg in TEACH:
+        s.teach(msg)
+    assert s.meter == 50 and s.turns[-1].mode == "check"
+    s.teach("ok")                                        # triggers clarify, not a check answer
+    assert s.turns[-1].mode == "clarify"
+    s.teach("Just think about what I explained to you earlier please.")
+    assert s.meter == 50 and s.is_active                 # still hasn't answered the check doubt
+    s.teach("No, on Earth air resistance is what slows the feather.")
+    assert s.meter == 100 and s.end_reason == "understood"

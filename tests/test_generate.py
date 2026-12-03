@@ -122,3 +122,12 @@ def test_structure_syllabus(sample_text):
     assert len(backend.calls[0]["messages"][0].content) < 61_000
     with pytest.raises(GenerationError):
         structure_syllabus(FakeBackend('{"title": "x", "semesters": []}'), sample_text)
+
+
+def test_generate_lesson_rejects_blank_fields_and_offline_quiz_handles_blank_unit(sample_syllabus):
+    sem, course, unit = _ctx(sample_syllabus)
+    with pytest.raises(GenerationError):
+        generate_lesson(FakeBackend(json.dumps({**LESSON, "concept": "   "})), sample_syllabus, sem, course, unit)
+    blank_unit = type(unit)(label="Unit X", title="", topics=[])
+    q = offline_quiz(sem, course, blank_unit, n=3)
+    assert all(item.question and item.points[0].mock_keywords for item in q.questions)

@@ -33,3 +33,12 @@ def test_numbers_are_on_topic_in_math(bank):
 def test_stemmed_keywords_match(bank):
     m = bank.get("bio_evolution_need")
     assert classify_relevance("Mutations happen randomly", m) == "on_topic"
+
+
+def test_sam_small_talk_and_cpp_tokens(falling):
+    from dataclasses import replace
+
+    sam_lesson = replace(falling, persona="classmate", keywords=falling.keywords + ("c++",))
+    assert classify_relevance("hi sam", sam_lesson) == "off_topic"
+    assert classify_relevance("Hey Sam, how are you?", sam_lesson) == "off_topic"
+    assert classify_relevance("You can implement it in C++", sam_lesson) == "on_topic"

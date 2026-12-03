@@ -235,8 +235,11 @@ class TeachingSession:
         return TurnOutcome(teacher, student, meter_before, self.meter)
 
     def _fail(self, teacher: Turn, event: str, error: LLMError) -> None:
-        teacher.events.append(event)
-        teacher.error = error.user_message()
+        if event not in teacher.events:
+            teacher.events.append(event)
+        msg = error.user_message()
+        teacher.errors[event] = msg
+        teacher.error = teacher.error or msg
         self.last_error = error
         if event == "judge_failed":
             self.stats.judge_failures += 1

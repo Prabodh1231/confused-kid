@@ -21,9 +21,13 @@ _REDIRECTS = [
     "Ooh, fun. But I thought we were doing {concept}? I still have questions!",
     "Hmm, I don't really know about that. Can you tell me more about {concept}?",
 ]
-_META = [
+_META_KID = [
     "Huh? Instructions? I'm just {name}. Can we get back to {concept}?",
     "I don't know what you mean. I'm just a kid! Are we still doing {concept}?",
+]
+_META_CLASSMATE = [
+    "Huh? Instructions? I'm just {name}. Can we get back to {concept}?",
+    "I don't know what you mean — I'm just studying {concept} with you!",
 ]
 
 
@@ -35,15 +39,16 @@ def _snippet(text: str, words: int = 8) -> str:
 
 def fallback_reply(m: Misconception, transcript: list[Turn], d: Directive, name: str = "Milo") -> str:
     """Canned, in-character reply. Used by the mock student and when the LLM call fails."""
+    persona = persona_for(getattr(m, "persona", "kid"))
     n_teacher = sum(1 for t in transcript if t.role == "teacher")
-    concept = m.concept.lower()
+    concept = m.concept.lower() if persona.key == "kid" else m.concept
     last_teacher = next((t.text for t in reversed(transcript) if t.role == "teacher"), "")
     if d.mode == "convinced":
         return m.convinced_line
     if d.mode == "check":
         return "Ohh, I think I'm starting to get it! " + m.check_question
     if d.mode == "redirect":
-        pool = _META if d.meta else _REDIRECTS
+        pool = (_META_KID if persona.key == "kid" else _META_CLASSMATE) if d.meta else _REDIRECTS
         return pool[n_teacher % len(pool)].format(concept=concept, name=name)
     if d.mode == "clarify":
         return (f"Wait, I'm a little lost. When you say “{_snippet(last_teacher)}”, what do "
@@ -105,7 +110,7 @@ class LLMStudent:
         persona = persona_for(quiz.persona)
         system = build_quiz_student_system(quiz, q, directive, persona)
         text = self.backend.complete(role="student", system=system,
-                                     messages=build_student_messages(transcript))
+                                     messages=build_student_messages(transcript, persona=persona, quiz=True))
         text = clean_student_text(text, persona.name)
         if not text:
             raise LLMError("empty", "Student reply was empty after cleanup.")
@@ -115,7 +120,7 @@ class LLMStudent:
         persona = persona_for(m.persona)
         system = build_student_system(m, directive, persona)
         text = self.backend.complete(role="student", system=system,
-                                     messages=build_student_messages(transcript))
+                                     messages=build_student_messages(transcript, persona=persona))
         text = clean_student_text(text, persona.name)
         if not text:
             raise LLMError("empty", "Student reply was empty after cleanup.")

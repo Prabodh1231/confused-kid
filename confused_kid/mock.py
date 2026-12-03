@@ -38,20 +38,40 @@ _DISMISSALS = ("does not matter", "doesn't matter", "do not matter", "don't matt
                "isn't the reason", "has nothing to do", "have nothing to do", "is irrelevant", "is not why",
                "isn't why", "doesn't explain", "does not explain")
 _WORD = re.compile(r"[a-z0-9']+")
+# Word endings allowed after a keyword, so "stack" matches "stacks" and "tilt" matches "tilted".
+_INFLECTION = re.compile(r"(?:s|es|d|ed|ing)(?![a-z0-9])")
+
+
+def _word_end(text: str, phrase: str, end: int) -> int | None:
+    """Where the word containing a match of ``phrase`` ends, or None if the match runs into a longer word."""
+    if not phrase[-1].isalnum() or end == len(text) or not text[end].isalnum():
+        return end
+    if phrase[-1].isalpha():
+        m = _INFLECTION.match(text, end)
+        if m:
+            return m.end()
+    return None
 
 
 def asserted(text: str, phrase: str, blockers: frozenset[str] = _NEGATORS, window: int = 2) -> bool:
-    """True if ``phrase`` occurs in ``text`` at least once without being negated or dismissed.
+    """True if ``phrase`` occurs in ``text`` as whole words without being negated or dismissed.
 
-    ``text`` must already be normalised. An occurrence is negated when one of ``blockers`` is among
-    the ``window`` words before it, and dismissed when a phrase like "doesn't matter" follows it.
+    A match must start at a word boundary and end at one, or with a plain inflection ("stack" matches
+    "stacks", but "12" doesn't match "120" and "used" doesn't match "confused"). ``text`` must already
+    be normalised. An occurrence is negated when one of ``blockers`` is among the ``window`` words
+    before it, and dismissed when a phrase like "doesn't matter" follows it.
     """
+    if not phrase:
+        return False
     start = text.find(phrase)
     while start != -1:
-        before = _WORD.findall(text[:start])[-window:]
-        after = text[start + len(phrase):].lstrip(" ,")
-        if not any(w in blockers for w in before) and not after.startswith(_DISMISSALS):
-            return True
+        left_ok = not phrase[0].isalnum() or start == 0 or not text[start - 1].isalnum()
+        end = _word_end(text, phrase, start + len(phrase))
+        if left_ok and end is not None:
+            before = _WORD.findall(text[:start])[-window:]
+            after = text[end:].lstrip(" ,")
+            if not any(w in blockers for w in before) and not after.startswith(_DISMISSALS):
+                return True
         start = text.find(phrase, start + 1)
     return False
 
@@ -92,11 +112,19 @@ class MockJudge:
         covered = {kp.id for kp in m.key_points if _mentions(texts, kp.mock_keywords)}
         missing = [kp.id for kp in m.key_points if kp.id not in covered]
 
-        # If the student's latest message was a "check" doubt, the latest answer must engage it.
-        last_student = next((t for t in reversed(transcript[:-1]) if t.role == "student"), None)
+        # If the student's latest substantive message was a "check" doubt (ignoring intermediate
+        # clarify/redirect detours), a teacher message since that check must engage the topic.
+        last_check_idx = None
+        for idx in range(len(transcript) - 1, -1, -1):
+            t = transcript[idx]
+            if t.role == "student" and t.mode not in ("clarify", "redirect"):
+                if t.mode == "check":
+                    last_check_idx = idx
+                break
         answered_check = True
-        if last_student is not None and last_student.mode == "check":
-            answered_check = any(_mentions([last], kp.mock_keywords) for kp in m.key_points)
+        if last_check_idx is not None:
+            since_check = [_norm(t.text) for t in transcript[last_check_idx + 1:] if t.role == "teacher"]
+            answered_check = any(_mentions(since_check, kp.mock_keywords) for kp in m.key_points)
 
         # Restating the misconception (e.g. "the heavy one always wins") is never a resolution.
         wrong = restates_misconception(last, m)
