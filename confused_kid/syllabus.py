@@ -9,10 +9,39 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import Iterable
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
+from .bank import BankError, parse_misconception
+from .quiz import quiz_from_dict
+
 DEFAULT_STORE = Path(__file__).resolve().parent.parent / "data" / "syllabi"
+
+
+class SyllabusImportError(ValueError):
+    """An uploaded .json file isn't a usable syllabus export. The message is shown to the user."""
+
+
+def _text(value) -> str:
+    return "" if value is None else str(value).strip()
+
+
+def _list(value) -> list:
+    return value if isinstance(value, list) else []
+
+
+def _dicts(value) -> list[dict]:
+    """The objects in a JSON list. Anything else (a hand-edited or damaged file) is ignored."""
+    return [x for x in _list(value) if isinstance(x, dict)]
+
+
+def _replayable(parse, raw: dict) -> bool:
+    try:
+        parse(raw)
+    except (BankError, KeyError, ValueError, TypeError, AttributeError):
+        return False
+    return True
 
 
 @dataclass
@@ -78,20 +107,32 @@ class Syllabus:
 
     @classmethod
     def from_dict(cls, d: dict) -> "Syllabus":
+        """Build from a dict, skipping parts of the wrong type. Raises TypeError if ``d`` isn't a dict."""
+        if not isinstance(d, dict):
+            raise TypeError(f"A syllabus must be a JSON object, not {type(d).__name__}.")
         sems = []
-        for s in d.get("semesters", []):
+        for s in _dicts(d.get("semesters")):
             courses = []
-            for c in s.get("courses", []):
-                units = [Unit(label=str(u.get("label", "")).strip() or f"Unit {i + 1}",
-                              title=str(u.get("title", "")).strip(),
-                              topics=[str(t).strip() for t in u.get("topics", []) if str(t).strip()])
-                         for i, u in enumerate(c.get("units", []))]
-                courses.append(Course(name=str(c.get("name", "")).strip() or "Course",
-                                      code=str(c.get("code", "") or "").strip(), units=units))
-            sems.append(Semester(label=str(s.get("label", "")).strip() or "Semester", courses=courses))
-        return cls(title=str(d.get("title", "")).strip() or "My syllabus", semesters=sems,
-                   source=d.get("source", ""), id=d.get("id", ""),
-                   lessons=list(d.get("lessons", [])), quizzes=list(d.get("quizzes", [])))
+            for c in _dicts(s.get("courses")):
+                units = [Unit(label=_text(u.get("label")) or f"Unit {i + 1}", title=_text(u.get("title")),
+                              topics=[_text(t) for t in _list(u.get("topics")) if _text(t)])
+                         for i, u in enumerate(_dicts(c.get("units")))]
+                courses.append(Course(name=_text(c.get("name")) or "Course", code=_text(c.get("code")), units=units))
+            sems.append(Semester(label=_text(s.get("label")) or "Semester", courses=courses))
+        return cls(title=_text(d.get("title")) or "My syllabus", semesters=sems,
+                   source=_text(d.get("source")), id=_text(d.get("id")),
+                   lessons=_dicts(d.get("lessons")), quizzes=_dicts(d.get("quizzes")))
+
+    def tidy(self) -> None:
+        """Drop empty semesters and courses, and saved lessons or quizzes that can't be replayed.
+
+        Exports can be hand-edited, so imports and files on disk go through this before the app uses them.
+        """
+        for s in self.semesters:
+            s.courses = [c for c in s.courses if c.units]
+        self.semesters = [s for s in self.semesters if s.courses]
+        self.lessons = [x for x in self.lessons if _replayable(parse_misconception, x)]
+        self.quizzes = [x for x in self.quizzes if _replayable(quiz_from_dict, x)]
 
     # ---------------------------------------------------------------- editable table
     def to_rows(self) -> list[dict]:
@@ -158,6 +199,29 @@ def unique_syllabus_id(title: str, existing: set[str] | dict[str, object]) -> st
 
 def slugify(text: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")[:60]
+
+
+def syllabus_from_export(data: bytes, taken: Iterable[str] = ()) -> tuple[Syllabus, int]:
+    """Read a .json export from this app (possibly hand-edited). Raises SyllabusImportError.
+
+    The syllabus gets a new id that isn't in ``taken``, so importing never replaces a saved syllabus.
+    Saved lessons and quizzes that can't be replayed are dropped; the count comes back with it.
+    """
+    try:
+        raw = json.loads(data.decode("utf-8-sig"))
+    except (UnicodeDecodeError, ValueError) as e:
+        raise SyllabusImportError("That file isn't valid JSON, so it can't be imported.") from e
+    if not isinstance(raw, dict):
+        raise SyllabusImportError("That JSON file isn't a Confused Kid syllabus export.")
+    syl = Syllabus.from_dict(raw)
+    syl.tidy()
+    dropped = (len(_list(raw.get("lessons"))) + len(_list(raw.get("quizzes")))
+               - len(syl.lessons) - len(syl.quizzes))
+    if not syl.semesters:
+        raise SyllabusImportError("That JSON file has no units in it, so there's nothing to study. "
+                                  "Use a syllabus exported from this app, or upload the syllabus itself.")
+    syl.id = unique_syllabus_id(syl.title, set(taken))
+    return syl, dropped
 
 
 # ==================================================================== offline parser
@@ -343,14 +407,25 @@ class SyllabusStore:
             pass          # read-only hosting: the copy in session state still works; export is available
 
     def load_all(self) -> list[Syllabus]:
+        """Every saved syllabus that has units. Damaged files are skipped, not raised."""
         out = []
         if self.root.is_dir():
             for p in sorted(self.root.glob("*.json")):
                 try:
-                    out.append(Syllabus.from_dict(json.loads(p.read_text(encoding="utf-8"))))
+                    syl = Syllabus.from_dict(json.loads(p.read_text(encoding="utf-8")))
                 except (OSError, ValueError, TypeError, AttributeError):
                     continue
+                syl.tidy()
+                if syl.semesters:
+                    out.append(syl)
         return out
+
+    def ids(self) -> set[str]:
+        """File names in use, including ones saved by other visitors since this session loaded."""
+        try:
+            return {p.stem for p in self.root.glob("*.json")} if self.root.is_dir() else set()
+        except OSError:
+            return set()
 
     def delete(self, syl_id: str) -> None:
         try:
@@ -382,6 +457,9 @@ class SessionStore:
 
     def load_all(self) -> list[Syllabus]:
         return []
+
+    def ids(self) -> set[str]:
+        return set()
 
     def delete(self, syl_id: str) -> None:
         pass

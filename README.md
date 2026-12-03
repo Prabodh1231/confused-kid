@@ -222,7 +222,7 @@ pip install -r requirements-dev.txt
 pytest -q
 ```
 
-There are 178 tests, and none need network or API keys. They cover:
+There are 189 tests, and none need network or API keys. They cover:
 - bank validation and judge JSON parsing (code fences, prose, loose types, unknown ids, the repair retry)
 - the offline keyword judge: whole-word matching that still accepts plurals, negated keywords, restated
   misconceptions, and the "offline keyword check" labels
@@ -233,7 +233,8 @@ There are 178 tests, and none need network or API keys. They cover:
 - the chat UI builders, including HTML escaping of hostile text
 - syllabus parsing (text and real PDF fixtures, .docx, encodings), the vision route for scans and
   photos, AI structuring, lesson and quiz generation and validation (including bad JSON), offline
-  quizzes, and the quiz engine (grading, nudges, skip, off-topic, failures)
+  quizzes, the quiz engine (grading, nudges, skip, off-topic, failures), and .json imports (damaged or
+  hand-edited files are rejected or cleaned, and an import never replaces a saved syllabus)
 - end-to-end UI runs with Streamlit's `AppTest`: starting chats, switching between them, the ⋮ menu, judge spoilers, a run against an unreachable API endpoint, the syllabus page (sample → review → save → offline quiz), save/reload/delete, and the AI teach-from-syllabus path with a scripted fake model
 
 ## Deploy (Streamlit Community Cloud)

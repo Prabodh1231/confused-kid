@@ -1,5 +1,6 @@
 """End-to-end UI tests with Streamlit's AppTest (runs the real app script, no browser)."""
 
+import json
 from pathlib import Path
 
 import pytest
@@ -285,3 +286,16 @@ def test_saving_two_syllabi_with_same_title_does_not_overwrite(syl_dir):
     ids = list(at.session_state.syllabi)
     assert ids == ["sample-b-tech-cse", "sample-b-tech-cse-2"]
     assert at.session_state.syllabi["sample-b-tech-cse-2"].lessons == []
+
+
+def test_damaged_syllabus_files_on_disk_dont_break_the_page(syl_dir):
+    (syl_dir / "empty.json").write_text('{"id": "empty", "title": "Empty", "semesters": []}', encoding="utf-8")
+    (syl_dir / "bad-lessons.json").write_text(json.dumps({
+        "id": "bad-lessons", "title": "Bad lessons", "lessons": "oops", "quizzes": [{"questions": 5}],
+        "semesters": [{"label": "Semester I", "courses": [{"name": "C", "units": [{"label": "Unit I"}]}]}],
+    }), encoding="utf-8")
+    at = AppTest.from_file(APP, default_timeout=30).run()
+    assert list(at.session_state.syllabi) == ["bad-lessons"]
+    _button(at, "nav_syllabus").click().run()
+    assert not at.exception
+    assert _button(at, "syl_del_bad-lessons")                  # still deletable from the page

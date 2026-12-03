@@ -24,7 +24,8 @@ from confused_kid.ingest import UPLOAD_TYPES, IngestError, extract_text
 from confused_kid.llm import LLMError
 from confused_kid.personas import CLASSMATE
 from confused_kid.quiz import QuizSession, quiz_from_dict, quiz_to_dict
-from confused_kid.syllabus import Syllabus, parse_syllabus_text, store_from_env, unique_syllabus_id
+from confused_kid.syllabus import (Syllabus, SyllabusImportError, parse_syllabus_text, store_from_env,
+                                   syllabus_from_export, unique_syllabus_id)
 
 st.set_page_config(page_title="Confused Kid", page_icon="🧒", layout="wide", initial_sidebar_state="auto")
 
@@ -380,18 +381,26 @@ def _save_syllabus(syl: Syllabus) -> None:
     ss.store.save(syl)
 
 
+def _taken_ids() -> set[str]:
+    """Ids a new syllabus must not reuse: this session's, plus files other visitors saved on disk."""
+    ss = st.session_state
+    return set(ss.syllabi) | ss.store.ids()
+
+
 def _read_syllabus(title: str, upload, pasted: str, backend) -> None:
     """Read an upload or pasted text into a draft for review. Results go to session state."""
     ss = st.session_state
     notes: list[str] = []
     if upload is not None and upload.name.lower().endswith(".json"):
         try:
-            syl = Syllabus.from_dict(json.loads(upload.getvalue().decode("utf-8")))
-        except (ValueError, UnicodeDecodeError, AttributeError, TypeError) as e:
-            ss.syl_msg = ("error", f"That JSON file isn't a Confused Kid syllabus export ({type(e).__name__}).")
+            syl, dropped = syllabus_from_export(upload.getvalue(), _taken_ids())
+        except SyllabusImportError as e:
+            ss.syl_msg = ("error", str(e))
             return
         _save_syllabus(syl)
-        ss.syl_msg = ("ok", f"Imported “{syl.title}” with its saved lessons and quizzes.")
+        n_l, n_q = len(syl.lessons), len(syl.quizzes)
+        skipped = f" {dropped} saved item(s) couldn't be read and were skipped." if dropped else ""
+        ss.syl_msg = ("ok", f"Imported “{syl.title}” with {n_l} saved lesson(s) and {n_q} quiz(zes).{skipped}")
         return
     if upload is not None:
         try:
@@ -465,7 +474,7 @@ def render_syllabus_review(backend) -> None:
         if not syl.semesters:
             st.error("There are no units to save yet. Fill in at least a course and a unit.")
         else:
-            syl.id = unique_syllabus_id(syl.title, ss.syllabi)
+            syl.id = unique_syllabus_id(syl.title, _taken_ids())
             _save_syllabus(syl)
             ss.syl_draft, ss.syl_msg = None, ("ok", f"Saved “{syl.title}”. Pick a unit below to start.")
             ss.syl_pick = syl.id
