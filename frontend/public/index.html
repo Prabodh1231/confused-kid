@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Confused Kid</title>
+  <meta name="description" content="Teach an AI student who's secretly wrong about something. An independent judge decides when it's fixed.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='16' fill='%2300A24E'/%3E%3Ctext x='16' y='22' font-size='17' font-family='Arial' font-weight='700' text-anchor='middle' fill='%23262626'%3E%3F%3C/text%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <link href="/css/app.css" rel="stylesheet">
+  <script type="module" src="/js/app.js"></script>
+</head>
+<body class="bg-background text-ink font-body antialiased">
+  <a href="#main" class="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 btn btn-secondary">Skip to content</a>
+  <div class="min-h-screen flex bg-background">
+    <!-- Sidebar nav (Stitch: shared across every screen) -->
+    <div id="nav-overlay" class="fixed inset-0 z-30 bg-inverse/30 md:hidden" hidden></div>
+    <aside id="sidebar" class="fixed inset-y-0 left-0 z-40 w-60 shrink-0 -translate-x-full md:translate-x-0 md:sticky md:top-0 h-screen border-r border-line bg-surface flex flex-col justify-between p-gutter-md transition-transform duration-surface-enter ease-surface-enter" aria-label="Sidebar">
+      <div class="flex flex-col gap-gutter-lg min-h-0">
+        <a href="#/" class="flex items-center gap-gutter-sm px-2 py-1">
+          <span class="w-9 h-9 rounded-full bg-primary text-on-primary flex items-center justify-center shrink-0">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">psychology</span>
+          </span>
+          <span class="font-headline text-headline-md text-ink">Confused Kid</span>
+        </a>
+        <nav aria-label="Primary" class="flex flex-col gap-1">
+          <span class="px-3 pb-1 font-label text-label-sm text-ink-2">Navigate</span>
+          <a href="#/" data-nav="dashboard" class="nav-link"><span class="material-symbols-outlined text-[20px]" aria-hidden="true">dashboard</span><span>Dashboard</span></a>
+          <a href="#/teach" data-nav="teach" class="nav-link"><span class="material-symbols-outlined text-[20px]" aria-hidden="true">school</span><span>Teaching</span></a>
+          <a href="#/quiz" data-nav="quiz" class="nav-link"><span class="material-symbols-outlined text-[20px]" aria-hidden="true">quiz</span><span>Quiz</span></a>
+          <a href="#/gaps" data-nav="gaps" class="nav-link"><span class="material-symbols-outlined text-[20px]" aria-hidden="true">analytics</span><span>Gaps</span></a>
+          <a href="#/syllabus" data-nav="syllabus" class="nav-link"><span class="material-symbols-outlined text-[20px]" aria-hidden="true">description</span><span>Syllabus</span></a>
+        </nav>
+      </div>
+      <a href="#/settings" id="model-card" data-nav="settings" class="flex items-center gap-3 p-2.5 rounded-lg border border-line bg-surface-2 hover:bg-surface aria-[current=page]:border-primary aria-[current=page]:bg-primary-soft transition-colors duration-state-change">
+        <span class="w-9 h-9 rounded-full bg-surface border border-line flex items-center justify-center shrink-0">
+          <span class="material-symbols-outlined text-[20px]" aria-hidden="true">tune</span>
+        </span>
+        <span class="min-w-0">
+          <span class="block font-label text-label-lg text-ink truncate">Settings</span>
+          <span id="model-status" class="block font-label text-label-sm text-ink-2 truncate">Loading…</span>
+        </span>
+      </a>
+    </aside>
+
+    <div id="main" class="flex-1 min-w-0 flex flex-col" tabindex="-1"></div>
+  </div>
+  <div id="toasts" class="fixed bottom-4 right-4 left-4 sm:left-auto z-50 flex flex-col gap-2 items-stretch sm:items-end pointer-events-none" aria-live="polite"></div>
+</body>
+</html>

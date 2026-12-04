@@ -9,3 +9,4 @@ venv/
 evals/results/
 data/syllabi/
 .claude/
+node_modules/

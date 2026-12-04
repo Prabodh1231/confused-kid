@@ -1,0 +1,98 @@
+/* Source for frontend/public/css/app.css. Rebuild with:  npm run build:css */
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html { -webkit-text-size-adjust: 100%; }
+  body { font-family: "Figtree", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; }
+  :focus-visible { outline: 2px solid #00A24E; outline-offset: 2px; }
+  [hidden] { display: none !important; }
+}
+
+@layer components {
+  .material-symbols-outlined {
+    display: inline-block; width: 1em; height: 1em; line-height: 1 !important; box-sizing: content-box;
+    overflow: hidden; white-space: nowrap; direction: ltr; vertical-align: middle; flex: none;
+    font-family: "Material Symbols Outlined"; font-weight: normal; font-style: normal; letter-spacing: normal;
+    text-transform: none; word-wrap: normal; -webkit-font-feature-settings: "liga"; -webkit-font-smoothing: antialiased;
+  }
+  .icon-fill { font-variation-settings: "FILL" 1; }
+
+  /* Buttons (Stitch: button-primary, button-secondary, button-icon) */
+  .btn {
+    @apply inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-full font-label text-label-lg
+      transition duration-state-change ease-state-change select-none whitespace-nowrap;
+  }
+  .btn:active:not(:disabled) { transform: scale(0.97); }
+  .btn:disabled { @apply opacity-50 cursor-not-allowed; }
+  .btn-primary { @apply bg-primary text-on-primary hover:opacity-90; }
+  .btn-secondary { @apply bg-surface border border-line text-ink hover:bg-surface-2; }
+  .btn-soft { @apply bg-primary-soft text-on-primary-soft hover:opacity-90; }
+  .btn-danger { @apply bg-surface border border-line text-danger hover:bg-danger-soft; }
+  .btn-sm { @apply px-3.5 py-1.5; }
+  .btn-icon {
+    @apply inline-flex items-center justify-center w-10 h-10 rounded-full bg-surface border border-line text-ink
+      hover:bg-surface-2 transition-colors duration-state-change;
+  }
+  .btn-icon[aria-pressed="true"] { @apply bg-secondary-soft border-secondary text-ink; }
+
+  /* Form fields (Stitch: input-field-text) */
+  .field {
+    @apply w-full rounded-md border border-line bg-surface-2 px-4 py-2.5 font-body text-body-md text-ink
+      placeholder:text-ink-2 focus:border-primary focus:bg-surface focus:outline-none focus:ring-2
+      focus:ring-primary/20 transition-colors duration-state-change;
+  }
+  .field-label { @apply font-label text-label-lg text-ink; }
+  .field-help { @apply font-body text-body-md text-ink-2; }
+
+  /* Cards (Stitch: card-interactive, card-elevated) */
+  .card { @apply bg-surface border border-line rounded-lg; }
+  .card-interactive {
+    @apply bg-surface border border-line rounded-lg transition-colors duration-state-change hover:bg-surface-2
+      hover:border-[#CDD0D4] hover:shadow-lift;
+  }
+
+  .pill { @apply inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full font-label text-label-sm whitespace-nowrap; }
+
+  .nav-link {
+    @apply flex items-center gap-3 px-3 py-2.5 rounded-full text-ink-2 font-label text-label-lg
+      hover:bg-surface-2 hover:text-ink transition-colors duration-state-change;
+  }
+  .nav-link[aria-current="page"] { @apply bg-primary-soft text-on-primary-soft hover:bg-primary-soft; }
+  .nav-link[aria-current="page"] .material-symbols-outlined { font-variation-settings: "FILL" 1; }
+
+  .segmented { @apply inline-flex p-1 rounded-full bg-surface-2 border border-line; }
+  .segmented button {
+    @apply px-4 py-1.5 rounded-full font-label text-label-lg text-ink-2 transition-colors duration-state-change;
+  }
+  .segmented button[aria-pressed="true"] { @apply bg-surface text-ink shadow-lift border border-line; }
+
+  input[type="range"].range { @apply w-full accent-primary; }
+}
+
+/* ---------- motion ---------- */
+@keyframes ck-enter { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+.enter { animation: ck-enter 220ms cubic-bezier(0.2, 0, 0, 1) both; }
+@keyframes ck-dot { 0%, 60%, 100% { opacity: .35; transform: none; } 30% { opacity: 1; transform: translateY(-3px); } }
+.typing-dots i { display: inline-block; width: 7px; height: 7px; border-radius: 9999px; background: #66686D;
+  opacity: .4; animation: ck-dot 1.2s infinite ease-in-out; }
+.typing-dots i:nth-child(2) { animation-delay: .15s; }
+.typing-dots i:nth-child(3) { animation-delay: .3s; }
+.meter-fill { transition: width 900ms cubic-bezier(.2, .8, .2, 1); }
+@keyframes ck-spin { to { transform: rotate(360deg); } }
+.spinner { width: 18px; height: 18px; border-radius: 9999px; border: 2px solid currentColor; border-right-color: transparent;
+  animation: ck-spin .8s linear infinite; display: inline-block; flex: none; }
+@keyframes ck-confetti { 0% { transform: translate3d(0, -10vh, 0) rotate(0); opacity: 1; }
+  100% { transform: translate3d(var(--dx), 105vh, 0) rotate(720deg); opacity: .9; } }
+.confetti { position: fixed; top: 0; width: 9px; height: 14px; border-radius: 2px; pointer-events: none; z-index: 60;
+  animation: ck-confetti var(--t) cubic-bezier(.25, .6, .4, 1) forwards; }
+@media (prefers-reduced-motion: reduce) {
+  .enter, .typing-dots i, .meter-fill, .confetti { animation: none !important; transition: none !important; }
+  .confetti { display: none; }
+}
+
+/* Chat thread scrolls between the status strip and the composer. */
+.thread-scroll { scrollbar-gutter: stable; }
+.text-pretty { text-wrap: pretty; }
+.tabular-nums { font-variant-numeric: tabular-nums; }

@@ -6,6 +6,10 @@ fall faster"*). Your job is to draw out what he really believes and fix it. An *
 model** decides when the misconception is actually resolved. The understanding meter only rises
 when the judge confirms it, and the lesson ends with a **gap map** of which key ideas landed.
 
+There are two front ends over the same engine:
+- **The web app** (`python web.py`), an HTML/JS frontend built from the Stitch "Breeze" design, with a small JSON API. See [Web app](#web-app).
+- **The original Streamlit app** (`streamlit run app.py`). The screenshots below are from this one.
+
 ![Lesson in progress](docs/lesson.png)
 
 | Gap map at the end | Dark mode | Phone |
@@ -58,7 +62,49 @@ The sample syllabus in [`data/sample_syllabus.txt`](data/sample_syllabus.txt) is
 2 semesters, 4 courses and 18 units, mixing the layouts above. Click **Try the sample syllabus**
 to see the whole flow.
 
-## Design
+## Web app
+
+`python web.py` serves a JSON API and an HTML frontend from one process. The frontend follows the
+Stitch "Breeze" design (green primary, Figtree type, rounded cards) and has five screens, all
+built from real data, with nothing invented:
+
+- **Dashboard.** Start a lesson with Milo by subject, see stats for this session (chats,
+  misconceptions fixed, average exam readiness, saved syllabi), and pick up any chat.
+- **Teaching.** New lessons, a shortcut to teaching Sam from your syllabus, and in-progress and
+  finished lessons. A chat shows the understanding meter and its steps, your mission, the system
+  chips (off-topic, judge unsure, judge confirmed or keyword check), judge spoilers on request,
+  an **End** button, and the gap map card when the lesson ends.
+- **Quiz.** Pick a semester, course, unit and optional topic, choose 3 to 8 questions, and Sam
+  quizzes you. Saved quizzes for the unit can be retaken offline.
+- **Gaps.** Every finished lesson and quiz with its score, then each weak topic and missed key
+  idea across them, weakest first. Each opens a full review: the misconception and key ideas, or
+  per-question points, a confidence/meter chart, and Markdown and JSON downloads.
+- **Syllabus.** Upload (drag and drop), paste or try the sample, review and edit the rows, save,
+  then study a unit. Export, import and delete saved syllabi.
+
+**Settings** (bottom of the sidebar) picks the provider and models, takes an API key, and tunes the
+threshold, turn limit and confirmations. Deep links work: `/?lesson=<misconception id>` starts that
+lesson directly.
+
+How it's built:
+- [`confused_kid/server.py`](confused_kid/server.py) is a [Starlette](https://www.starlette.io/)
+  app. Each browser gets a workspace (chats, typed keys, settings), found by an httponly cookie and
+  kept in server memory, so **chats last until the server restarts**. Saved syllabi go to disk as
+  in the Streamlit app. Model calls run in a thread pool, and a chat refuses a second message while
+  the first is still being answered.
+- [`confused_kid/serialize.py`](confused_kid/serialize.py) turns sessions, gap maps and syllabi
+  into JSON.
+- [`frontend/public/`](frontend/public) is plain HTML and ES modules with a hash router and no
+  build step. All model and user text is escaped by a tagged template (`js/html.js`).
+- A key typed in Settings stays in the server's memory for that browser session and is never sent
+  back to the page. Every write needs an `X-CK: 1` header, so other sites can't post to the API.
+  Responses carry a strict Content-Security-Policy.
+- The CSS is Tailwind, compiled into the committed `frontend/public/css/app.css`, so running the
+  app needs no Node. To change styles, edit `frontend/src/app.css` or
+  `frontend/tailwind.config.js`, then rebuild with `npm install` and `npm run build:css` (or
+  `npm run watch:css` while you work).
+
+## Design (Streamlit app)
 
 The UI is a two-pane web messenger in the style of WhatsApp Web, the most widely used messaging
 app, so it feels familiar straight away:
@@ -112,7 +158,7 @@ macOS / Linux:
 ```bash
 python -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
-streamlit run app.py
+python web.py                 # web app at http://127.0.0.1:8000
 ```
 
 Windows (PowerShell):
@@ -121,12 +167,14 @@ Windows (PowerShell):
 python -m venv .venv
 .venv\Scripts\Activate.ps1
 pip install -r requirements.txt
-streamlit run app.py
+python web.py
 ```
 
 If PowerShell says running scripts is disabled, skip the activate line and call the venv's Python
-directly: `.venv\Scripts\python -m pip install -r requirements.txt`, then
-`.venv\Scripts\python -m streamlit run app.py`.
+directly: `.venv\Scripts\python -m pip install -r requirements.txt`, then `.venv\Scripts\python web.py`.
+
+For the Streamlit version, run `streamlit run app.py` instead. The commands below say
+`streamlit run app.py`, and `python web.py` takes the same keys and settings.
 
 With no API key the app starts in **offline mock mode**, so you can click through the whole flow
 straight away.
@@ -250,7 +298,7 @@ pip install -r requirements-dev.txt
 pytest -q
 ```
 
-There are 193 tests, and none need network or API keys. They cover:
+There are 215 tests, and none need network or API keys. They cover:
 - bank validation and judge JSON parsing (code fences, prose, loose types, unknown ids, the repair retry)
 - the offline keyword judge: whole-word matching that still accepts plurals, negated keywords, restated
   misconceptions, and the "offline keyword check" labels
@@ -265,10 +313,23 @@ There are 193 tests, and none need network or API keys. They cover:
 - syllabus storage: .json imports (damaged or hand-edited files are rejected or cleaned, and an import
   never replaces a saved syllabus), and disk save and delete failures (they raise, and a failed save
   keeps the earlier copy)
+- the web API with Starlette's `TestClient`: a full lesson to its gap map and downloads, ending
+  early, the gaps overview, per-browser workspaces, the CSRF header, security headers, busy chats,
+  settings and missing keys (typed keys never come back to the page), and the syllabus flow
+  (sample → save → offline quiz → retake → export → .json import → delete, uploads, size limits,
+  failed saves, and AI teach-from-syllabus with a scripted fake model)
 - end-to-end UI runs with Streamlit's `AppTest`: starting chats, switching between them, the ⋮ menu, judge spoilers, a run against an unreachable API endpoint, the syllabus page (sample → review → save → offline quiz), save/reload/delete (including the warnings when saving or deleting fails), and the AI teach-from-syllabus path with a scripted fake model
 
-## Deploy (Streamlit Community Cloud)
+## Deploy
 
+**Web app.** Any host that runs a Python process works (Render, Railway, Fly.io, a VM):
+1. Install with `pip install -r requirements.txt` and start with `python web.py`.
+2. Set `CK_HOST=0.0.0.0`. The port comes from `PORT` (most hosts set it) or `CK_PORT`.
+3. Set `CK_SYLLABUS_STORAGE=session` so visitors can't see each other's uploaded syllabi, plus
+   any API keys. Keys set on the server are used by every visitor.
+4. Run a single process: workspaces live in memory, so several workers wouldn't share them.
+
+Streamlit Community Cloud can't run the web app, only the Streamlit one:
 1. Push this repo to GitHub and create an app from it with `app.py` as the entry point.
 2. In the app's **Secrets**, add the values from [`.streamlit/secrets.toml.example`](.streamlit/secrets.toml.example).
    Keep `CK_SYLLABUS_STORAGE = "session"` so visitors can't see each other's uploaded syllabi.
@@ -276,9 +337,17 @@ There are 193 tests, and none need network or API keys. They cover:
 ## Project layout
 
 ```
+web.py                    web app entry point (python web.py)
 app.py                    Streamlit app: chat list, conversation pane, gap-map card
+frontend/
+  public/                 the web frontend: index.html, js/ (router, views), css/app.css (built)
+  src/app.css             Tailwind source: Breeze components (buttons, cards, chips, meter)
+  tailwind.config.js      Breeze design tokens: colors, type scale, spacing, radius
+package.json              npm scripts to rebuild the CSS (not needed to run the app)
 confused_kid/
-  chat_ui.py              messenger HTML/CSS: bubbles, chips, header, chat rows, themes
+  server.py               Starlette JSON API, per-browser workspaces, security headers
+  serialize.py            JSON views of sessions, gap maps and syllabi for the web frontend
+  chat_ui.py              Streamlit messenger HTML/CSS: bubbles, chips, header, chat rows, themes
   syllabus.py             syllabus model, offline parser, editable-table rows, storage
   ingest.py               PDF / Word / text reading; photos and scans via a vision model
   generate.py             AI syllabus structuring, lesson and quiz generation, offline quiz
