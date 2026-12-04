@@ -43,6 +43,20 @@ def test_confidence_is_clamped():
 def test_inconsistent_verdict_is_flagged():
     r = parse_judge_output('{"resolved": true, "confidence": 0.9, "missing_points": ["air_resistance"]}', IDS)
     assert r.consistent is False
+    assert r.resolved is False  # derived from missing_points, not taken from the model
+
+
+def test_resolved_is_derived_from_empty_missing_points():
+    r = parse_judge_output('{"resolved": true, "confidence": 0.9, "missing_points": []}', IDS)
+    assert (r.resolved, r.consistent) == (True, True)
+
+
+def test_resolved_false_with_no_missing_points_is_inconsistent():
+    # The verdict that kept the meter at 0% in the saved lesson: nothing missing, but resolved=false.
+    r = parse_judge_output('{"resolved": false, "confidence": 0.9, "missing_points": []}', IDS)
+    assert r.consistent is False
+    assert r.resolved is True
+    assert any("contradicts" in n for n in r.notes)
 
 
 @pytest.mark.parametrize("text", [

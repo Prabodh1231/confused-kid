@@ -123,16 +123,22 @@ def parse_judge_output(text: str, valid_ids: list[str]) -> JudgeResult:
         if key not in obj:
             raise JudgeParseError(f"Judge reply is missing {key!r}: {obj!r}")
     notes: list[str] = []
-    result = JudgeResult(
-        resolved=_to_bool(obj["resolved"]),
+    said_resolved = _to_bool(obj["resolved"])
+    missing = _normalize_points(obj["missing_points"], valid_ids, notes)
+    # The list of missing points is the source of truth: resolved means nothing is missing.
+    # If the model's own `resolved` disagrees, the verdict is inconsistent and the engine asks
+    # for clarification instead of counting it as confirmed or not resolved.
+    resolved = not missing
+    consistent = said_resolved == resolved
+    if not consistent:
+        notes.append(f"resolved={str(said_resolved).lower()} contradicts missing_points={missing}")
+    return JudgeResult(
+        resolved=resolved,
         confidence=_to_confidence(obj["confidence"], notes),
-        missing_points=_normalize_points(obj["missing_points"], valid_ids, notes),
+        missing_points=missing,
+        consistent=consistent,
         notes=notes,
     )
-    if result.resolved and result.missing_points:
-        result.consistent = False
-        notes.append("resolved=true but missing_points is not empty")
-    return result
 
 
 class LLMJudge:

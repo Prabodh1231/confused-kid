@@ -20,7 +20,7 @@ class JudgeResult:
     resolved: bool
     confidence: float
     missing_points: list[str]
-    consistent: bool = True          # False when resolved=True but missing_points is non-empty
+    consistent: bool = True          # False when the judge's resolved flag contradicts its missing_points
     notes: list[str] = field(default_factory=list)
     source: str = "llm"              # "llm", or "keyword" for the offline mock judge (can't tell right from wrong)
 
